@@ -1,0 +1,86 @@
+[
+  {
+    "questionId": 5,
+    "field": "q",
+    "old": "أي من التالية تتوقع أملاً كاتيون مجموعة ليس لها كاشف معين.",
+    "new": "أي من التالية تتوقع أملاح كاتيون مجموعة ليس لها كاشف معين.",
+    "reason": "Typo in stem: 'أملاً' is meaningless here; the intended word is 'أملاح' (salts of the cation). Answer unchanged (Na+)."
+  },
+  {
+    "questionId": 10,
+    "field": "q",
+    "old": "جميع التالية محصورة بتكوين راسب عدا ...........",
+    "new": "جميع التالية مصحوبة بتكوين راسب عدا ...........",
+    "reason": "Wording error in stem: reactions are 'accompanied by' (مصحوبة) precipitate formation, not 'confined by' (محصورة). Answer unchanged."
+  },
+  {
+    "questionId": 20,
+    "field": "choices",
+    "old": "يلون ماء لهب بدون باللون الأحمر الطوبي",
+    "new": "يلوّن لهب بنزن باللون الأحمر الطوبي",
+    "reason": "Garbled choice text ('يلون ماء لهب بدون'); evident intended wording: colours the Bunsen flame brick-red (false for Hg2+, true for Ca2+). Answer unchanged."
+  },
+  {
+    "questionId": 20,
+    "field": "choices",
+    "old": "يكوّن لانه شحيحة الذوبان في الماء",
+    "new": "يكوّن أملاحاً شحيحة الذوبان في الماء",
+    "reason": "Garbled choice text ('يكوّن لانه'); evident intended wording: forms sparingly soluble salts. Answer unchanged."
+  },
+  {
+    "questionId": 23,
+    "field": "q",
+    "old": "يُخفي اللون البني لمحلول اليود عند الكشف عن أيون البيروكبريتات نتيجة لـ ...........",
+    "new": "يُخفي اللون البني لمحلول اليود عند الكشف عن أيون الثيوكبريتات نتيجة لـ ...........",
+    "reason": "Wrong ion name in stem: the ion that decolourises iodine is thiosulfate S2O3(2-) (الثيوكبريتات), not 'pyrosulfate'; the official explanation itself says الثيوكبريتات. Answer unchanged (iodine is reduced)."
+  },
+  {
+    "questionId": 33,
+    "field": "q",
+    "old": "وقع طالب في أنبوبة إختبار محلول يحتوي 6.02×10²² جزيء نترات صوديوم وأضاف إليها محلول FeSO₄ حديثة التخمير وبكمية وفيرة ثم قطرات من حمض H₂SO₄ المركز بحذر شديد على جدار الأنبوبة فلم تتكون الحلقة البنية، خطأ الطالب هو ...........",
+    "new": "وقع طالب في أنبوبة إختبار محلول يحتوي 6.02×10²² جزيء نترات صوديوم وأضاف إليها محلول FeSO₄ حديثة التحضير وبكمية وفيرة ثم قطرات من حمض H₂SO₄ المركز بحذر شديد على جدار الأنبوبة فلم تتكون الحلقة البنية، خطأ الطالب هو ...........",
+    "reason": "Wrong word: FeSO4 must be 'freshly prepared' (حديثة التحضير) for the brown-ring test; 'التخمير' (fermentation) is a transcription error. Answer unchanged."
+  },
+  {
+    "questionId": 33,
+    "field": "choices",
+    "old": "استخدام محلول نترات صوديوم قديمة التخمير",
+    "new": "استخدام محلول نترات صوديوم قديمة التحضير",
+    "reason": "Same transcription error as stem: 'التخمير' should be 'التحضير' (oldly prepared solution). Answer unchanged."
+  },
+  {
+    "questionId": 33,
+    "field": "choices",
+    "old": "حمض الكبريتيك المركز المستخدم قديم التخمير",
+    "new": "حمض الكبريتيك المركز المستخدم قديم التحضير",
+    "reason": "Same transcription error as stem: 'التخمير' should be 'التحضير'. Answer unchanged."
+  },
+  {
+    "questionId": 45,
+    "field": "answer",
+    "old": "البرتقالي",
+    "new": "الأصفر",
+    "reason": "Official key is wrong: exact neutralisation (9 mmol OH- = 9 mmol H+) gives neutral Na2SO4, pH 7; methyl orange changes colour over pH 3.1-4.4 and is fully yellow above pH 4.4 (orange only near pH ~3.7)."
+  },
+  {
+    "questionId": 45,
+    "field": "explanation",
+    "old": "عدد مولات NaOH (9 ملي مول) = عدد مولات H⁺ من الحمض (9 ملي مول) ← تعادل تام ← الميثيل البرتقالي برتقالي.",
+    "new": "عدد مولات NaOH (9 ملي مول) = عدد مولات H⁺ من الحمض (9 ملي مول) ← تعادل تام والمحلول متعادل (pH = 7)؛ والميثيل البرتقالي مدى تغير لونه 3.1–4.4 فيكون أصفر عند pH = 7 (البرتقالي لونه الانتقالي عند pH ≈ 3.7 فقط).",
+    "reason": "Corrects the explanation to match the verified answer (yellow at pH 7)."
+  },
+  {
+    "questionId": 58,
+    "field": "answer",
+    "old": "خطأ",
+    "new": "صح",
+    "reason": "Official key is wrong: HI is a strong reducing agent and is oxidised essentially completely by conc. H2SO4 to I2 (violet vapours; no HI gas is observed, and HI cannot be prepared this way). This is the textbook contrast with HBr, which is only partially oxidised."
+  },
+  {
+    "questionId": 58,
+    "field": "explanation",
+    "old": "حمض الكبريتيك المركز بيأكسد HI جزئياً مش كلياً (حسب نموذج الإجابة).",
+    "new": "حمض الكبريتيك المركز يؤكسد HI تأكسداً كلياً إلى I₂ (أبخرة بنفسجية) — ‏2HI + H₂SO₄ ← I₂ + SO₂ + 2H₂O — وهذا هو التباين المنهجي مع HBr الذي يتأكسد جزئياً فقط.",
+    "reason": "Corrects the explanation to match the verified answer (true: HI is oxidised completely)."
+  }
+]

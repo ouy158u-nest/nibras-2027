@@ -1,0 +1,68 @@
+[
+  {
+    "questionId": 3,
+    "check": "dilution molarity M1V1=M2V2",
+    "expected": "0.25 M",
+    "working": "M2 = (1 M x 1 mL) / (1+3 mL) = 1/4 = 0.25 M"
+  },
+  {
+    "questionId": 22,
+    "check": "electrons gained by MnO4- in nitrite test",
+    "expected": "5 electrons per MnO4- ion",
+    "working": "Mn +7 -> +2 in MnO4- -> Mn2+; each permanganate ion gains 5 e- (nitrite N +3 -> +5 is oxidised)"
+  },
+  {
+    "questionId": 28,
+    "check": "total electrons gained by permanganate ions in the balanced equation",
+    "expected": "10 electrons",
+    "working": "2 MnO4- x 5 e- each (Mn +7 -> +2) = 10 e-; balanced: 2MnO4- + 5NO2- + 6H+ -> 2Mn2+ + 5NO3- + 3H2O"
+  },
+  {
+    "questionId": 29,
+    "check": "moles of HNO3 decomposed to give 10 mol of gas mixture",
+    "expected": "8 mol",
+    "working": "4HNO3 -> 4NO2 + O2 + 2H2O gives 5 mol gas per 4 mol acid; 10 mol gas x (4/5) = 8 mol acid"
+  },
+  {
+    "questionId": 33,
+    "check": "moles of NaNO3 in the brown-ring test",
+    "expected": "0.1 mol",
+    "working": "6.02x10^22 molecules / 6.02x10^23 mol-1 = 0.1 mol (ample for the test)"
+  },
+  {
+    "questionId": 42,
+    "check": "volume of brown-red NO2 from the Cu in a 4 g Fe/Cu alloy in conc. HNO3",
+    "expected": "0.85 L",
+    "working": "n(H2)=1.12/22.4=0.05 mol -> Fe=2.8 g, Cu=1.2 g=0.0189 mol; Cu+4HNO3->Cu(NO3)2+2NO2+2H2O gives 0.0378 mol NO2 x 22.4 = 0.847 L ~ 0.85 L; Fe is passivated by conc. HNO3"
+  },
+  {
+    "questionId": 43,
+    "check": "percentage of impurities in 25 g impure CaCO3 leaving 14.8 g residue on strong heating",
+    "expected": "7.28%",
+    "working": "CaCO3->CaO+CO2 (100->56): residue = 56x/100 + (25-x) = 14.8 -> x=23.18 g pure; impurities=1.82 g; 1.82/25=7.28% (exact unrounded value 7.27%)"
+  },
+  {
+    "questionId": 44,
+    "check": "percentage of hydrogen in the water vapour driven off from Na2CO3.10H2O",
+    "expected": "11.11%",
+    "working": "%H in H2O = 2/18 x 100 = 11.11% (the 100 g sample mass is a distractor)"
+  },
+  {
+    "questionId": 45,
+    "check": "equivalents on mixing 30 mL 0.3 M NaOH with 15 mL 0.3 M H2SO4",
+    "expected": "9 mmol OH- = 9 mmol H+ (exact neutralisation, pH 7, methyl orange yellow)",
+    "working": "n(NaOH)=30x0.3=9 mmol; n(H2SO4)=15x0.3=4.5 mmol x 2 H+ = 9 mmol H+; solution is neutral Na2SO4, pH 7; methyl orange (range 3.1-4.4) is yellow at pH 7"
+  },
+  {
+    "questionId": 46,
+    "check": "volume of 0.2 M AgNO3 needed to precipitate 20 g AgCl",
+    "expected": "0.7 L",
+    "working": "M(AgCl)=143.5; n=20/143.5=0.139 mol; V=0.139/0.2=0.697 L ~ 0.7 L"
+  },
+  {
+    "questionId": 51,
+    "check": "mass of HCl consumed titrating 0.5 g Na2CO3",
+    "expected": "0.344 g",
+    "working": "n(Na2CO3)=0.5/106=0.00472 mol; Na2CO3+2HCl->2NaCl+CO2+H2O needs 0.00943 mol HCl x 36.5 = 0.344 g (burette readings 50->30 mL imply [HCl] ~0.47 M)"
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "description": "منصة نبراس — تالتة ثانوي 2027 — موقع عام (واجهة ثابتة + دوال Cloudflare Pages)",
+  "name": "nibras-cloudflare",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test tests/grading.test.mjs tests/client-flow.test.mjs tests/chemistry-bank.test.mjs tests/assistant-backend.test.mjs tests/assistant-scope.test.mjs tests/accuracy-cases.test.mjs tests/admin.test.mjs tests/admin-structure.test.mjs"
+  }
+}
