@@ -1,27 +1,55 @@
 // نبراس — منطق الموقع العام (الواجهة بس؛ التصحيح والذكاء الاصطناعي على السيرفر)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
+// ربط آمن: لو العنصر مش موجود في الصفحة ما نكسرش السكربت كله
+const on = (sel, ev, fn, opts) => { const el = typeof sel === "string" ? $(sel) : sel; if (el) el.addEventListener(ev, fn, opts); return el; };
 const LETTERS = ["أ", "ب", "ج", "د"];
 const store = {
   get(k, d) { try { const v = localStorage.getItem("nbrs_" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem("nbrs_" + k, JSON.stringify(v)); } catch {} }
 };
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", 2600); }
+const AR_RE = /[\u0600-\u06FF]/;
+const dirOf = t => (AR_RE.test(String(t || "")) ? "" : ' dir="ltr"');
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
 let QUESTIONS = [];
+// شجرة المحتوى (tree.js) بتضيف أسئلة الدرس هنا أول ما يتحمّل، عشان محرك الامتحانات
+// يتحقق من المعرّفات وياخد نص السؤال من غير ما يحمّل البنك كله من الأول.
+window.NebrasBank = {
+  all: QUESTIONS,
+  add(list) {
+    if (!Array.isArray(list)) return 0;
+    const have = new Set(QUESTIONS.map(q => q.id));
+    let n = 0;
+    for (const q of list) { if (q && Number.isInteger(q.id) && !have.has(q.id)) { QUESTIONS.push(q); have.add(q.id); n++; } }
+    return n;
+  },
+  has(id) { return QUESTIONS.some(q => q.id === id); }
+};
+let PRESET_EXAMS = [];
 let MODELS = null;
+let qTimes = {};          // ثواني كل سؤال في الامتحان الحالي
+let drill = null;         // تدريب السرعة
 
 function goTab(name) {
   $$("nav.tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   $$("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
   window.scrollTo({ top: 0 });
+  if (document.body && document.body.classList) document.body.classList.toggle("chat-open", name === "ai");   // الشات بيبقى شاشة كاملة
+  if (name === "bank") renderBank();
+  if (name === "subjects") renderSubjects();
+  if (name === "exams") renderPresetExams();
   if (name === "analytics") renderAnalytics();
-  if (name === "plan") renderPlan();
+  if (name === "mistakes") renderMistakes();
+  if (name === "cards" && window.renderCards) window.renderCards();
+  try { paintMistakeBadge(); } catch (e) {}
+  if (name === "focus" && window.renderFocus) window.renderFocus();
+  if (name === "plan") { renderPlan(); renderStudyNow(); }
   if (name === "registry") renderRegistry();
   if (name === "settings") renderSettings();
 }
-$("#nav").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) goTab(b.dataset.tab); });
+on("#nav", "click", e => { const b = e.target.closest("button[data-tab]"); if (b) goTab(b.dataset.tab); });
 
 // ---------- بيانات ----------
 async function loadQuestions() {
@@ -29,7 +57,14 @@ async function loadQuestions() {
     const r = await fetch("/questions.json");
     const d = await r.json();
     QUESTIONS = Array.isArray(d.questions) ? d.questions : [];
+    window.BANK_SUBJECT = d.subject || "";   // المادة اللي بنك الأسئلة بيخصها (من الملف نفسه)
   } catch { QUESTIONS = []; }
+  try {
+    const rp = await fetch("/exams-presets.json");
+    const dp = await rp.json();
+    PRESET_EXAMS = Array.isArray(dp.exams) ? dp.exams : [];
+  } catch { PRESET_EXAMS = []; }
+  renderPresetExams();
 }
 async function loadModels() {
   try {
@@ -59,6 +94,8 @@ function renderHome() {
       <div class="stat"><b>0%</b><span>متوسط الدقة</span></div>
       <div class="stat"><b>0</b><span>سؤال اتجاوب صح</span></div>
     </div>`;
+    renderStudyNow();
+    if (window.NibrasXP) window.NibrasXP.paint();
     return;
   }
   const last = at[at.length - 1];
@@ -68,8 +105,77 @@ function renderHome() {
     <div class="stat"><b>${at.length}</b><span>امتحان اتحل</span></div>
     <div class="stat"><b>${avg}%</b><span>متوسط الدقة</span></div>
     <div class="stat"><b>${right}</b><span>سؤال اتجاوب صح</span></div>
-    <div class="stat"><b>${last.percentage}%</b><span>آخر نتيجة</span></div></div>
-    <p class="muted">آخر امتحان: ${esc(last.kind)} — ${last.correctCount}/${last.totalQuestions} صح (${last.percentage}%).</p>`;
+    <div class="stat"><b><bdi dir="ltr">${last.percentage}%</bdi></b><span>آخر نتيجة</span></div></div>
+    <p class="muted">آخر امتحان: ${esc(last.kind)} — <bdi dir="ltr">${last.correctCount}/${last.totalQuestions}</bdi> صح (<bdi dir="ltr">${last.percentage}%</bdi>).</p>`;
+  renderStudyNow();
+  if (window.NibrasXP) window.NibrasXP.paint();
+}
+
+/* ---------- أذاكر إيه دلوقتي؟ ---------- */
+function planExamDate() { return store.get("exam_date", ""); }
+function planRecommendation() {
+  if (!window.NibrasPlanner) return null;
+  return window.NibrasPlanner.recommend({ attempts: attempts(), questions: QUESTIONS, examDate: planExamDate() || null });
+}
+const STUDY_SUBJECTS = ["كيمياء", "فيزياء", "عربي", "إنجليزي", "أحياء", "رياضيات"];
+const STUDY_DURS = [5, 10, 15, 20, 25, 30, 60, 120, 300];
+function durText(m) {
+  if (m < 60) return m + " دقيقة";
+  return m === 60 ? "ساعة" : m === 120 ? "ساعتين" : (m / 60) + " ساعات";
+}
+function renderStudyNow() {
+  const boxes = ["#planArea", "#planAreaTab"].map(sel => $(sel)).filter(Boolean);
+  if (!boxes.length) return;
+  const subject = store.get("study_subject", "");
+  const dur = store.get("study_dur", 25);
+  const lesson = store.get("study_lesson", "");
+  const html = `<div class="sn">
+    <p class="muted">اختار المادة والمدة، واكتب اسم الدرس أو الفصل اللي هتذاكره — وبعدها ابدأ على طول.</p>
+    <div class="sn-block"><span class="sn-label">المادة</span>
+      <div class="sn-chips" data-role="subjects">${STUDY_SUBJECTS.map(s => `<button type="button" class="sn-chip${s === subject ? " active" : ""}" data-subject="${esc(s)}">${esc(s)}</button>`).join("")}</div>
+    </div>
+    <div class="sn-block"><span class="sn-label">المدة</span>
+      <div class="sn-chips" data-role="durs">${STUDY_DURS.map(m => `<button type="button" class="sn-chip${m === dur ? " active" : ""}" data-min="${m}">${durText(m)}</button>`).join("")}</div>
+    </div>
+    <div class="sn-block"><label class="sn-label" for="snLesson">الدرس أو الفصل</label>
+      <input id="snLesson" class="sn-input" type="text" value="${esc(lesson)}" placeholder="اكتب اسم الدرس أو الفصل هنا...">
+    </div>
+    <button class="btn" type="button" data-role="start">ابدأ المذاكرة</button>
+  </div>`;
+  boxes.forEach(box => {
+    box.innerHTML = html;
+    box.onclick = e => {
+      const sBtn = e.target.closest("button[data-subject]");
+      const dBtn = e.target.closest("button[data-min]");
+      if (sBtn) {
+        store.set("study_subject", sBtn.dataset.subject);
+        box.querySelectorAll("button[data-subject]").forEach(b => b.classList.toggle("active", b === sBtn));
+        return;
+      }
+      if (dBtn) {
+        const m = parseInt(dBtn.dataset.min, 10);
+        store.set("study_dur", m);
+        boxes.forEach(b2 => b2.querySelectorAll("button[data-min]").forEach(b => b.classList.toggle("active", parseInt(b.dataset.min, 10) === m)));
+        if (window.NibrasFocus && window.NibrasFocus.setDur) window.NibrasFocus.setDur(m);
+        return;
+      }
+      if (e.target.closest('button[data-role="start"]')) startStudyNow();
+    };
+    box.addEventListener("input", e => {
+      if (e.target && e.target.id === "snLesson") store.set("study_lesson", e.target.value.trim());
+    });
+  });
+}
+function startStudyNow() {
+  const subject = store.get("study_subject", "");
+  const lesson = store.get("study_lesson", "");
+  const dur = store.get("study_dur", 25);
+  if (!subject) { toast("اختار المادة الأول."); return; }
+  if (!lesson) { toast("اكتب اسم الدرس أو الفصل اللي هتذاكره."); return; }
+  try { localStorage.setItem("nbrs_focus_topic_v2", subject + " — " + lesson); } catch {}
+  if (window.NibrasFocus && window.NibrasFocus.setDur) window.NibrasFocus.setDur(dur);
+  goTab("focus");
+  setTimeout(() => { const b = $("#focusStart"); if (b && !b.hidden) b.click(); }, 120);
 }
 
 // ---------- المواد ----------
@@ -78,44 +184,82 @@ const SUBJECTS = {
   "علمي رياضة": ["كيمياء", "فيزياء", "رياضيات بحتة", "رياضيات تطبيقية", "لغة عربية", "لغة إنجليزية", "لغة أجنبية ثانية"],
   "أدبي": ["تاريخ", "جغرافيا", "علم نفس واجتماع", "فلسفة ومنطق", "لغة عربية", "لغة إنجليزية", "لغة أجنبية ثانية"]
 };
-const CHEM_CHAPTERS = ["الباب الأول: العناصر الانتقالية", "الباب الثاني: التحليل الكيميائي", "الباب الثالث: الاتزان الكيميائي", "الباب الرابع: الكيمياء الكهربية", "الباب الخامس: الكيمياء العضوية"];
 function renderSubjects() {
+  if (window.NibrasTree) { try { return window.NibrasTree.renderSubjects(); } catch (e) { console.error(e); } }
   const branch = store.get("branch", null);
   $("#branchNow").innerHTML = branch ? `شعبتك الحالية: <b>${esc(branch)}</b>` : "لسه مخترتش شعبة — اختار واحدة فوق.";
   $$("#branchBtns button").forEach(b => b.className = "btn " + (b.dataset.branch === branch ? "" : "ghost"));
   const grid = $("#subjectsGrid");
-  if (!branch) { grid.innerHTML = `<div class="card"><p>اختار شعبتك الأول عشان نعرض موادك.</p></div>`; return; }
-  grid.innerHTML = SUBJECTS[branch].map(s => {
-    if (s === "كيمياء") return `<div class="card"><h3>كيمياء</h3>
-      <p><span class="pill">فيها محتوى حقيقي</span></p>
-      <p class="muted">الباب الثاني: التحليل الكيميائي — امتحان 60 سؤال + ملخص سرعة التفاعل.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="startExam('full')">ابدأ امتحان الباب الثاني</button><button class="btn small ghost" onclick="goTab('bank')">بنك الأسئلة</button></div></div>`;
-    return `<div class="card"><h3>${esc(s)}</h3><p><span class="pill grey">لسه مفيش أسئلة هنا</span></p><p class="muted">ارفع ملف للمادة دي من مكتبتك وهنحوّله لأسئلة وامتحانات.</p><button class="btn small ghost" onclick="goTab('library')">ارفع ملف</button></div>`;
+  if (!branch) { grid.innerHTML = ""; return; }   // الكارت اللي فوق بيقول اختار شعبة — مش هنكرر نفس الرسالة
+  const searchBlock = (name, idx) => `<div class="subj-search">
+      <label class="subj-search-label" for="subjQ-${idx}">دوّر في ${esc(name)}</label>
+      <input class="subj-q" id="subjQ-${idx}" data-subject="${esc(name)}" data-idx="${idx}" type="search" placeholder="كلمة أو جزء من اسم ملف...">
+      <div class="subj-results" id="subjRes-${idx}">${window.NibrasSubjectSearch ? window.NibrasSubjectSearch.html(name, "", idx) : ""}</div>
+    </div>`;
+  grid.innerHTML = SUBJECTS[branch].map((s, idx) => {
+    return `<div class="card"><h3>${esc(s)}</h3><p><span class="pill grey">لسه مفيش أسئلة هنا</span></p><p class="muted">ارفع ملف للمادة دي من مكتبتك وهنحوّله لأسئلة وامتحانات.</p><button class="btn small ghost" onclick="goTab('library')">ارفع ملف</button>
+      ${searchBlock(s, idx)}</div>`;
   }).join("");
 }
-$("#branchBtns").addEventListener("click", e => {
+on("#subjectsGrid", "input", e => {
+  const inp = e.target.closest("input.subj-q"); if (!inp) return;
+  const box = document.getElementById("subjRes-" + inp.dataset.idx);
+  if (!box || !window.NibrasSubjectSearch) return;
+  box.innerHTML = window.NibrasSubjectSearch.html(inp.dataset.subject, inp.value, inp.dataset.idx);
+});
+on("#branchBtns", "click", e => {
   const b = e.target.closest("button[data-branch]"); if (!b) return;
   store.set("branch", b.dataset.branch); renderSubjects(); renderSettings(); toast("تمام، شعبتك بقت " + b.dataset.branch);
 });
 
 // ---------- بنك الأسئلة ----------
+function bankGroup(x) {
+  if (x.subject && x.chapter) return x.subject + " > " + x.chapter + " > " + (x.lesson || "");
+  return x.topic || "";
+}
 function renderBank() {
-  const q = ($("#bankSearch").value || "").trim();
-  const topic = $("#bankTopic").value, type = $("#bankType").value;
-  const topics = [...new Set(QUESTIONS.map(x => x.topic))];
+  if (window.NibrasTree) { try { return window.NibrasTree.renderBank(); } catch (e) { console.error(e); } }
+  const searchEl = $("#bankSearch");
+  if (!searchEl || !$("#bankTopic") || !$("#bankList")) return;   // القسم مش موجود في الصفحة دي
+  const q = (searchEl.value || "").trim();
+  const group = $("#bankTopic").value, type = $("#bankType").value;
   const sel = $("#bankTopic");
-  if (sel.options.length <= 1) topics.forEach(t => { const o = document.createElement("option"); o.textContent = t; sel.appendChild(o); });
+  if (sel.options.length <= 1) {
+    const groups = [], seen = new Set();
+    QUESTIONS.forEach(x => { const g = bankGroup(x); if (g && !seen.has(g)) { seen.add(g); groups.push(g); } });
+    let currentSubject = "", og = null;
+    groups.forEach(g => {
+      const parts = g.split(" > ");
+      const subj = parts.length > 1 ? parts[0] : (window.BANK_SUBJECT || "أسئلة");
+      if (subj !== currentSubject) {
+        currentSubject = subj;
+        og = document.createElement("optgroup");
+        og.label = subj;
+        sel.appendChild(og);
+      }
+      const o = document.createElement("option");
+      o.value = g;
+      o.textContent = parts.length > 1 ? parts.slice(1).join(" — ") : g;
+      (og || sel).appendChild(o);
+    });
+  }
+  const typeSel = $("#bankType");
+  if (typeSel && typeSel.options.length <= 1) {
+    [...new Set(QUESTIONS.map(x => x.type))].forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = t; typeSel.appendChild(o); });
+  }
   const list = QUESTIONS.filter(x =>
-    (!topic || x.topic === topic) && (!type || x.type === type) &&
+    (!group || bankGroup(x) === group) && (!type || x.type === type) &&
     (!q || x.q.includes(q) || x.choices.some(c => c.includes(q))));
+  const countEl = $("#bankCount");
+  if (countEl) countEl.textContent = list.length + " سؤال مطابق من " + QUESTIONS.length;
   $("#bankList").innerHTML = list.length ? list.map(x => `<div class="card">
-    <p><b>س${x.id}</b> <span class="pill">${esc(x.topic)}</span> <span class="pill amber">${esc(x.type)}</span> <span class="muted">— ص ${x.page} من الملف</span></p>
+    <p><b>س${x.id}</b> <span class="pill">${esc(bankGroup(x))}</span> <span class="pill amber">${esc(x.type)}</span>${x.page ? ` <span class="muted">— ص ${x.page} من الملف</span>` : ""}</p>
     <p>${esc(x.q)}</p>
     <ol style="margin:4px 0;padding-inline-start:20px">${x.choices.map(c => `<li>${esc(c)}</li>`).join("")}</ol>
     <p class="muted" style="font-size:13px">الإجابة الصح هتظهر بعد ما تسلّم الامتحان.</p></div>`).join("")
     : `<div class="card"><p>مفيش سؤال مطابق — جرّب كلمة تانية.</p></div>`;
 }
-["bankSearch", "bankTopic", "bankType"].forEach(id => $("#" + id).addEventListener("input", renderBank));
+["bankSearch", "bankTopic", "bankType"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", renderBank); });
 
 // ---------- الامتحانات ----------
 let exam = null, timerInt = null;
@@ -127,11 +271,84 @@ function wrongIds() {
   attempts().forEach(a => (a.wrongIds || []).forEach(id => ids.add(id)));
   return [...ids].filter(id => QUESTIONS.some(q => q.id === id));
 }
-function startExam(kind, count) {
+/* ---------- تحميل أسئلة البنك عند الحاجة (الامتحانات) ---------- */
+let IDMAP = null;
+async function loadIdMap() {
+  if (IDMAP) return IDMAP;
+  try { IDMAP = await (await fetch("/bank/idmap.json")).json(); } catch { IDMAP = { r: [] }; }
+  return IDMAP;
+}
+function filesForIds(ids, map) {
+  const out = new Set();
+  (ids || []).forEach(id => {
+    for (const r of (map.r || [])) { if (id >= r[0] && id <= r[1]) { out.add(r[2]); break; } }
+  });
+  return [...out];
+}
+async function ensureQuestionsForIds(ids) {
+  const have = new Set(QUESTIONS.map(q => q.id));
+  const missing = (ids || []).filter(id => !have.has(id));
+  if (!missing.length) return true;
+  const map = await loadIdMap();
+  const files = filesForIds(missing, map);
+  if (!files.length) return false;
+  const docs = await Promise.all(files.map(f => fetch("/bank/" + f).then(r => (r.ok ? r.json() : null)).catch(() => null)));
+  docs.forEach(d => {
+    if (!d) return;
+    (d.m || []).forEach(x => {
+      if (!x || !Number.isInteger(x.id) || have.has(x.id)) return;
+      QUESTIONS.push({ id: x.id, q: x.t || "", choices: Array.isArray(x.c) ? x.c : [], topic: d.lesson || "", chapter: "" });
+      have.add(x.id);
+    });
+  });
+  return (ids || []).every(id => have.has(id));
+}
+async function bankExamIds(count) {
+  try {
+    const man = await (await fetch("/bank/index.json")).json();
+    const branch = store.get("branch", "");
+    const keys = (window.NibrasTree && window.NibrasTree.subjectKeysFor) ? (window.NibrasTree.subjectKeysFor(branch) || []) : [];
+    const subs = (man.subjects || []).filter(x => ((x.counts && x.counts.m) || 0) > 0 && (!keys.length || keys.includes(x.key)));
+    // بنجمع ملفات الدروس مجموعة بالمادة، وبعدين بنلف على المواد بالتناوب
+    // عشان الامتحان مايطلعش من مادة واحدة أو من 3 دروس بس (خصوصًا الامتحان الكامل).
+    const bySub = new Map();
+    subs.forEach(x => (x.chapters || []).forEach(c => (c.lessons || []).forEach(l => {
+      if (l.m > 0 && l.f) { if (!bySub.has(x.key)) bySub.set(x.key, []); bySub.get(x.key).push(x.key + "/" + l.f); }
+    })));
+    if (!bySub.size) return [];
+    const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = arr[i]; arr[i] = arr[j]; arr[j] = t; } return arr; };
+    const queues = [...bySub.values()].map(shuffle);
+    const nSub = queues.length;
+    // كام درس نلمس: امتحان صغير = مادة على الأقل من كل مادة (بحد أدنى 3 دروس)،
+    // امتحان كبير (الكامل) = درسين من كل مادة عشان يغطي المنهج كله.
+    const want = Math.min(count, count <= 30 ? Math.max(3, nSub) : nSub * 2);
+    const perFile = Math.max(1, Math.ceil(count / want));
+    const pool = [];
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const q of queues) { if (q.length) { pool.push(q.shift()); progressed = true; } }
+    }
+    const ids = [];
+    for (const f of pool) {
+      const d = await fetch("/bank/" + f).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      if (!d) continue;
+      const qs = (d.m || []).filter(x => x && Number.isInteger(x.id));
+      for (let i = qs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = qs[i]; qs[i] = qs[j]; qs[j] = t; }
+      qs.slice(0, perFile).forEach(x => ids.push(x.id));
+      if (ids.length >= count) break;
+    }
+    return ids.slice(0, count);
+  } catch { return []; }
+}
+function startExamLegacy(kind, count) {
   if (!QUESTIONS.length) { toast("لسه الأسئلة بتتحمل — استنى ثواني وجرّب تاني."); return; }
   let ids, minutes, label;
-  if (kind === "full") { ids = QUESTIONS.map(q => q.id); minutes = 90; label = "امتحان كامل — الباب الثاني"; }
-  else if (kind === "mistakes") {
+  if (kind === "full") {
+    const core = QUESTIONS.filter(q => !q.chapter).map(q => q.id);
+    ids = core.length ? core : QUESTIONS.map(q => q.id);
+    minutes = 90; label = "امتحان كامل — " + ids.length + " سؤال";
+  } else if (kind === "mistakes") {
     ids = wrongIds();
     if (!ids.length) { toast("لسه مفيش غلطات — حل امتحان الأول وبعدين نراجع غلطاتك."); return; }
     minutes = Math.max(10, ids.length); label = "امتحان من غلطاتي";
@@ -139,15 +356,68 @@ function startExam(kind, count) {
     ids = [...QUESTIONS.map(q => q.id)].sort(() => Math.random() - 0.5).slice(0, count || 10);
     minutes = Math.max(10, ids.length); label = "امتحان سريع — " + ids.length + " سؤال";
   }
+  beginExam(ids, minutes, label, kind, kind);
+}
+function startExam(kind, count) {
+  if (!(window.NibrasTree && typeof window.NibrasTree.subjectKeysFor === "function")) {
+    return startExamLegacy(kind, count);
+  }
+  return startExamAsync(kind, count);
+}
+async function startExamAsync(kind, count) {
+  let ids, minutes, label;
+  if (kind === "mistakes") {
+    ids = wrongIds();
+    if (!ids.length) { toast("لسه مفيش غلطات — حل امتحان الأول وبعدين نراجع غلطاتك."); return; }
+    minutes = Math.max(10, ids.length); label = "امتحان من غلطاتي";
+  } else if (kind === "full") {
+    toast("بنجهز الامتحان من البنك...");
+    ids = await bankExamIds(60);
+    if (!ids.length) ids = QUESTIONS.map(q => q.id).slice(0, 60);
+    minutes = 90; label = "امتحان كامل — " + ids.length + " سؤال";
+  } else {
+    toast("بنجهز الامتحان...");
+    ids = await bankExamIds(count || 10);
+    if (!ids.length) ids = QUESTIONS.map(q => q.id).slice(0, count || 10);
+    minutes = Math.max(10, ids.length); label = "امتحان سريع — " + ids.length + " سؤال";
+  }
+  await ensureQuestionsForIds(ids);
+  beginExam(ids, minutes, label, kind, kind);
+}
+function beginExam(ids, minutes, label, examId, kind) {
   ids = NebrasGrading.validIdList(ids, QUESTIONS.map(q => q.id));
   if (!ids.length) { toast("مفيش أسئلة صالحة للامتحان ده."); return; }
   const attemptId = NebrasGrading.makeAttemptId();
-  exam = { attemptId, examId: kind, kind, label, ids, answers: {}, idx: 0, marked: new Set(), endAt: Date.now() + minutes * 60000, startedAt: Date.now() };
-  store.set("exam_progress", { attemptId, examId: kind, kind, label, ids, answers: {}, idx: 0, marked: [], endAt: exam.endAt, startedAt: exam.startedAt });
+  qTimes = {};
+  exam = { attemptId, examId: examId || kind, kind, label, ids, answers: {}, idx: 0, marked: new Set(), endAt: Date.now() + minutes * 60000, startedAt: Date.now(), qShownAt: Date.now() };
+  store.set("exam_progress", { attemptId, examId: exam.examId, kind, label, ids, answers: {}, idx: 0, marked: [], endAt: exam.endAt, startedAt: exam.startedAt });
   $("#resultArea").innerHTML = "";
   renderExam();
   goTab("exams");
   document.getElementById("examArea").scrollIntoView({ behavior: "smooth" });
+}
+// امتحانات جاهزة من المنهج: كل امتحان بمجموعة أسئلته الثابتة
+async function startExamPreset(id) {
+  const p = (PRESET_EXAMS || []).find(x => x.id === id);
+  if (!p) { toast("الامتحان ده مش موجود."); return; }
+  toast("بنجهز الامتحان...");
+  await ensureQuestionsForIds(p.ids);
+  beginExam(p.ids.slice(), p.minutes || Math.max(10, p.ids.length), p.title, p.id, "preset");
+}
+function renderPresetExams() {
+  const box = $("#presetExams"); if (!box) return;
+  if (!PRESET_EXAMS.length) { box.innerHTML = ""; return; }
+  const branch = store.get("branch", "");
+  const keys = window.NibrasTree ? window.NibrasTree.subjectKeysFor(branch) : null;
+  const list = keys && keys.length ? PRESET_EXAMS.filter(p => !p.subjectKey || keys.includes(p.subjectKey)) : PRESET_EXAMS;
+  if (!list.length) { box.innerHTML = `<p class="muted">اختار شعبة فوق عشان تشوف امتحانات موادها.</p>`; return; }
+  const byChapter = {};
+  list.forEach(p => { const k = (p.subject ? p.subject + " — " : "") + p.chapter; (byChapter[k] = byChapter[k] || []).push(p); });
+  box.innerHTML = Object.keys(byChapter).map(ch => `<div class="preset-group">
+    <p class="preset-chapter">${esc(ch)}</p>
+    <div class="preset-row">${byChapter[ch].map(p => `<button class="btn ghost preset-btn" data-preset="${esc(p.id)}">${esc(p.title)} — ${p.ids.length} سؤال</button>`).join("")}</div>
+  </div>`).join("");
+  box.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => startExamPreset(b.dataset.preset)));
 }
 function saveProgress() {
   if (!exam) return;
@@ -179,9 +449,9 @@ function renderExam() {
       const cls = [exam.answers[id] !== undefined ? "done" : "", exam.marked.has(id) ? "marked" : "", i === exam.idx ? "cur" : ""].join(" ");
       return `<button class="${cls}" onclick="examGo(${i})" title="س${id}${qq ? " — " + esc(qq.topic) : ""}">${i + 1}</button>`;
     }).join("")}</div>
-    <h3>سؤال ${exam.idx + 1} من ${total} <span class="pill">${esc(q.topic)}</span> <span class="pill amber">${esc(q.type)}</span> <span class="muted">— ص ${q.page}</span></h3>
-    <p style="font-size:18px">${esc(q.q)}</p>
-    ${q.choices.map((c, i) => `<button class="choice ${exam.answers[q.id] === i ? "sel" : ""}" onclick="answerQ(${q.id},${i})">${LETTERS[i]}) ${esc(c)}</button>`).join("")}
+    <h3>سؤال ${exam.idx + 1} من ${total}${q.topic ? ` <span class="pill">${esc(q.topic)}</span>` : ""}${q.type ? ` <span class="pill amber">${esc(q.type)}</span>` : ""}${q.page ? ` <span class="muted">— ص ${q.page}</span>` : ""}</h3>
+    <p style="font-size:18px"${dirOf(q.q)}>${esc(q.q)}</p>
+    ${q.choices.map((c, i) => `<button class="choice ${exam.answers[q.id] === i ? "sel" : ""}" onclick="answerQ(${q.id},${i})">${LETTERS[i]}) <span${dirOf(c)}>${esc(c)}</span></button>`).join("")}
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
       <button class="btn ghost" ${exam.idx === 0 ? "disabled" : ""} onclick="examGo(${exam.idx - 1})">السابق</button>
       <button class="btn" ${exam.idx === total - 1 ? "disabled" : ""} onclick="examGo(${exam.idx + 1})">التالي</button>
@@ -189,6 +459,7 @@ function renderExam() {
     </div>
     <div class="progress" style="margin-top:14px"><i style="width:${Math.round(answered / total * 100)}%"></i></div>
   </div>`;
+  exam.qShownAt = exam.qShownAt || Date.now();
   clearInterval(timerInt);
   timerInt = setInterval(tickTimer, 1000); tickTimer();
 }
@@ -201,12 +472,26 @@ function tickTimer() {
   el.textContent = "⏱ " + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   el.classList.toggle("low", left < 5 * 60000);
 }
-function examGo(i) { if (!exam) return; exam.idx = Math.max(0, Math.min(exam.ids.length - 1, i)); saveProgress(); renderExam(); }
-function answerQ(id, i) { exam.answers[id] = i; saveProgress(); renderExam(); }
+/* الوقت اللي اتاخد في السؤال المعروض دلوقتي بيتحسب على السؤال ده */
+function noteTimeOut() {
+  if (!exam) return;
+  const id = exam.ids[exam.idx];
+  const since = exam.qShownAt || exam.startedAt;
+  const sec = (Date.now() - since) / 1000;
+  if (id !== undefined && sec > 0 && sec < 1800) qTimes[id] = Math.round((qTimes[id] || 0) + sec);
+  exam.qShownAt = Date.now();
+}
+function examGo(i) { if (!exam) return; noteTimeOut(); exam.idx = Math.max(0, Math.min(exam.ids.length - 1, i)); saveProgress(); renderExam(); }
+function answerQ(id, i) { noteTimeOut(); exam.answers[id] = i; saveProgress(); renderExam(); }
 function toggleMark() { const id = exam.ids[exam.idx]; exam.marked.has(id) ? exam.marked.delete(id) : exam.marked.add(id); saveProgress(); renderExam(); }
 function confirmSubmit() {
   const total = exam.ids.length, answered = Object.keys(exam.answers).length;
-  if (!confirm(`هتسلّم الامتحان؟ جاوبت ${answered} من ${total} سؤال.`)) return;
+  const msg = `هتسلّم الامتحان؟ جاوبت ${answered} من ${total} سؤال.`;
+  if (window.NibrasUI) {
+    NibrasUI.confirm(msg, { title: "تسليم الامتحان", ok: "سلّم الامتحان" }).then(ok => { if (ok) submitExam(false); });
+    return;
+  }
+  if (!confirm(msg)) return;
   submitExam(false);
 }
 // In-flight guard: double-clicking submit, or the timer auto-submit racing a
@@ -218,6 +503,8 @@ async function submitExam(auto) {
   if (submitting) return;
   submitting = true;
   clearInterval(timerInt);
+  noteTimeOut();
+  const times = Object.assign({}, qTimes);
   const durationSec = Math.round((Date.now() - exam.startedAt) / 1000);
   const area = $("#examArea");
   area.innerHTML = `<div class="card"><p>بنصحّح امتحانك دلوقتي...</p></div>`;
@@ -232,7 +519,7 @@ async function submitExam(auto) {
     store.set("attempts", rec.list);
     store.set("exam_progress", null);
     exam = null;
-    renderResult(res, auto);
+    renderResult(res, auto, times);
     renderHome(); renderAttempts(); renderAnalytics();
   } catch (e) {
     area.innerHTML = `<div class="card"><p>التصحيح فشل دلوقتي (${esc(e.message || "خطأ")}) — إجاباتك محفوظة على جهازك، جرّب تسلّم تاني.</p><button class="btn" onclick="retrySubmit()">جرّب تسلّم تاني</button></div>`;
@@ -247,7 +534,94 @@ function retrySubmit() {
   exam = { ...norm, marked: new Set(norm.marked || []) };
   submitExam(false);
 }
-function renderResult(res, auto) {
+/* ---------- صح بس بطيء ---------- */
+function speedReport(review, times) {
+  const F = window.NibrasFluency;
+  if (!F) return { answered: 0, slowCorrect: [], fastCorrect: [], slowWrong: [], medianSec: 0, slowShare: 0 };
+  const byId = {};
+  (QUESTIONS || []).forEach(q => { byId[q.id] = q; });
+  const entries = (review || []).map(x => ({
+    id: x.id, sec: times && times[x.id], state: x.state, topic: x.topic, q: byId[x.id] || { q: x.q, choices: x.choices }
+  })).filter(e => typeof e.sec === "number" && e.sec > 0);
+  return F.classify(entries);
+}
+function fluencyCardHTML(speed) {
+  const slow = speed.slowCorrect || [];
+  if (!slow.length) return "";
+  const F = window.NibrasFluency;
+  const topic = F.slowTopic(speed) || (slow[0] && slow[0].topic) || "";
+  const avg = Math.round(slow.reduce((s, r) => s + r.sec, 0) / slow.length);
+  const exp = Math.round(slow.reduce((s, r) => s + r.expected, 0) / slow.length);
+  const topics = [...new Set(slow.map(r => r.topic).filter(Boolean))];
+  return `<div class="card" style="margin-top:14px;border-inline-start:5px solid var(--amber,#d97706);background:#fffbeb">
+    <h3 style="margin-top:0">صح بس بطيء</h3>
+    <p>جبت ${slow.length} سؤال صح، بس خدت وقت أطول من اللازم: متوسط ${avg} ثانية للسؤال، والمتوقع حوالي ${exp}.</p>
+    <p class="muted">المواضيع: ${topics.map(x => `<span class="pill">${esc(x)}</span>`).join(" ")}</p>
+    ${topic ? `<button class="btn" id="fluencyStart" data-topic="${esc(topic)}">تدريب سرعة — ٥ أسئلة على «${esc(topic)}»</button>` : ""}
+    <div id="fluencyDrill" style="margin-top:12px"></div>
+  </div>`;
+}
+function startFluencyDrill(topic) {
+  const F = window.NibrasFluency;
+  if (!F) return;
+  const qs = F.pickDrill(QUESTIONS, topic, 5);
+  if (!qs.length) { toast("مفيش أسئلة كفاية في الموضوع ده."); return; }
+  drill = { topic, qs, idx: 0, answers: {}, times: {}, shownAt: Date.now(), result: null };
+  renderDrill();
+}
+function drillAnswer(id, i) {
+  if (!drill) return;
+  const sec = Math.round((Date.now() - drill.shownAt) / 1000);
+  drill.times[id] = sec;
+  drill.answers[id] = i;
+  if (drill.idx < drill.qs.length - 1) { drill.idx++; drill.shownAt = Date.now(); renderDrill(); }
+  else scoreDrill();
+}
+async function scoreDrill() {
+  if (!drill) return;
+  const area = $("#fluencyDrill");
+  if (area) area.innerHTML = `<p class="muted">بنتحقق من إجاباتك...</p>`;
+  const ids = drill.qs.map(q => q.id);
+  try {
+    const r = await fetch("/api/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: drill.answers, ids }) });
+    const res = await r.json();
+    const review = Array.isArray(res.review) ? res.review : [];
+    if (!review.length) throw new Error("مفيش تصحيح");
+    drill.result = review.map(x => ({ id: x.id, state: x.state, sec: drill.times[x.id] || 0 }));
+    renderDrill();
+  } catch (e) {
+    if (area) area.innerHTML = `<p class="muted">التدريب محتاج نت عشان يتصحح — جرّب تاني بعد شوية.</p>`;
+  }
+}
+function renderDrill() {
+  const area = $("#fluencyDrill");
+  if (!area || !drill) return;
+  const F = window.NibrasFluency;
+  if (drill.result) {
+    const right = drill.result.filter(x => x.state === "correct").length;
+    const total = drill.result.length;
+    const secs = drill.result.map(x => x.sec).filter(Boolean);
+    const avg = secs.length ? Math.round(secs.reduce((s, n) => s + n, 0) / secs.length) : 0;
+    const target = Math.round(F.targetSeconds(drill.qs[0]));
+    area.innerHTML = `<div class="card" style="background:#f0fdf4">
+      <h3 style="margin-top:0">نتيجة التدريب</h3>
+      <p><b>${right}/${total}</b> صح — متوسط ${avg} ثانية للسؤال (الهدف ${target}).</p>
+      <p class="muted">${right === total && avg <= target ? "سرعة ودقة مع بعض — كمّل على كده." : right === total ? "الدقة تمام، محتاج بس تجرّب أسرع شوية المرة الجاية." : "راجع الغلط الأول، وبعدين كرر التدريب على السرعة."}</p>
+      <button class="btn ghost small" id="fluencyAgain">كرر التدريب</button>
+    </div>`;
+    on("#fluencyAgain", "click", () => startFluencyDrill(drill.topic));
+    return;
+  }
+  const q = drill.qs[drill.idx];
+  const sec = Math.round((Date.now() - drill.shownAt) / 1000);
+  const target = F.targetSeconds(q);
+  area.innerHTML = `<div class="card">
+    <p class="muted">سؤال ${drill.idx + 1} من ${drill.qs.length} <span class="plan-chip">الهدف ${target} ثانية</span> <span class="muted">— عدّى ${sec} ثانية</span></p>
+    <p style="font-size:17px">${esc(q.q)}</p>
+    ${q.choices.map((c, i) => `<button class="choice" onclick="drillAnswer(${q.id},${i})">${LETTERS[i]}) <span${dirOf(c)}>${esc(c)}</span></button>`).join("")}
+  </div>`;
+}
+function renderResult(res, auto, times) {
   $("#examArea").innerHTML = "";
   // Canonical fields first, legacy aliases as fallback — never trust a raw
   // server number without a fallback.
@@ -259,18 +633,22 @@ function renderResult(res, auto) {
   const score = Number(res.score ?? correct) || 0;
   const durSec = Number(res.durationSeconds ?? res.durationSec) || 0;
   const review = Array.isArray(res.review) ? res.review : [];
+  recordMistakes(review, auto ? "امتحان (الوقت خلص)" : "امتحان");
+  const speed = speedReport(review, times || qTimes);
   const mins = Math.floor(durSec / 60);
   $("#resultArea").innerHTML = `<div class="card">
     <h2>نتيجتك ${auto ? "(اتسلّم تلقائي عشان الوقت خلص)" : ""}</h2>
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">
       <div class="stat"><b>${score}/${total}</b><span>الدرجة</span></div>
-      <div class="stat"><b>${percent}%</b><span>النسبة</span></div>
+      <div class="stat"><b><bdi dir="ltr">${percent}%</bdi></b><span>النسبة</span></div>
       <div class="stat"><b>${correct}</b><span>صح</span></div>
       <div class="stat"><b>${wrong}</b><span>غلط</span></div>
       <div class="stat"><b>${blank}</b><span>من غير إجابة</span></div>
       <div class="stat"><b>${mins} د</b><span>الوقت</span></div>
+      ${speed.medianSec ? `<div class="stat"><b>${speed.medianSec} ث</b><span>متوسط وقت السؤال</span></div>` : ""}
     </div>
     <p class="muted">${percent >= 85 ? "ممتاز يا بطل، كمّل كده!" : percent >= 60 ? "كويس، راجع غلطاتك تحت وهتفرق معاك." : "متزعلش — راجع الشرح تحت كل سؤال وارجع جرّب تاني."}</p>
+    <div id="fluencyArea">${fluencyCardHTML(speed)}</div>
     <h3>مراجعة سؤال سؤال</h3>
     ${review.map(x => `<div class="ans-card" style="border-inline-start:5px solid ${x.state === "correct" ? "var(--green)" : x.state === "wrong" ? "var(--red)" : "#C9C2B4"}">
       <p><b>س${x.id}</b> <span class="pill">${esc(x.topic)}</span> <span class="pill ${x.state === "correct" ? "" : x.state === "wrong" ? "red" : "grey"}">${x.state === "correct" ? "صح" : x.state === "wrong" ? "غلط" : "من غير إجابة"}</span></p>
@@ -278,13 +656,89 @@ function renderResult(res, auto) {
       ${(Array.isArray(x.choices) ? x.choices : []).map((c, i) => `<button class="choice ${i === x.correct ? "right" : i === x.yourAnswer ? "wrong" : ""}" disabled>${LETTERS[i]}) ${esc(c)}</button>`).join("")}
       <p><b>الشرح:</b> ${esc(x.explanation)}</p></div>`).join("")}
   </div>`;
+  const fs = $("#fluencyStart");
+  if (fs) fs.addEventListener("click", () => startFluencyDrill(fs.dataset.topic || ""));
+  if (window.NibrasXP) {
+    const R = window.NibrasXP.RULES;
+    window.NibrasXP.award(R.examFinish + correct * R.examCorrect, "امتحان: " + correct + " صح من " + total);
+  }
   document.getElementById("resultArea").scrollIntoView({ behavior: "smooth" });
 }
+/* ---------- دفتر الأخطاء: كل سؤال غلط بيتحفظ لوحده، ويتشال لما يحله صح ---------- */
+function recordMistakes(review, source) {
+  const M = window.NibrasMistakes;
+  if (!M) return;
+  const items = (review || [])
+    .filter(x => x && x.state === "wrong")
+    .map(x => ({ q: x.q, choices: x.choices, correct: x.correct, yourAnswer: x.yourAnswer, explanation: x.explanation, topic: x.topic, source: source || "امتحان" }));
+  if (items.length) M.addMany(items);
+}
+
+function paintMistakeBadge() {
+  const btn = document.querySelector('nav.tabs button[data-tab="mistakes"]');
+  if (!btn) return;
+  const n = window.NibrasMistakes ? window.NibrasMistakes.read().length : 0;
+  btn.innerHTML = "دفتر أخطائي" + (n ? ` <b class="nav-badge">${n}</b>` : "");
+}
+
+function renderMistakes() {
+  paintMistakeBadge();
+  const el = $("#mistakesArea");
+  if (!el) return;
+  const M = window.NibrasMistakes;
+  const list = M ? M.read() : [];
+  const note = $("#mistakesNoteTop");
+  if (note) {
+    note.textContent = list.length
+      ? `عندك ${list.length} سؤال محتاج مراجعة — حلّه صح ويتشال من الدفتر لوحده.`
+      : "الدفتر فاضي — أول ما تغلط في سؤال في أي امتحان هيتحفظ هنا لوحده.";
+  }
+  if (!list.length) { el.innerHTML = ""; return; }
+  const topics = M ? Object.keys(M.stats().byTopic).length : 0;
+  el.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
+      <div class="stat"><b>${list.length}</b><span>سؤال غلط</span></div>
+      <div class="stat"><b>${topics}</b><span>موضوع</span></div>
+    </div>` +
+    list.map(m => `<div class="card" data-mid="${esc(m.id)}">
+      <p><span class="pill">${esc(m.topic || "غير محدد")}</span> <span class="pill grey">${esc(fmtDate(m.ts))}</span>${m.tries > 1 ? ` <span class="pill red">غلطتها ${m.tries} مرات</span>` : ""}</p>
+      <p>${esc(m.q)}</p>
+      <div>${(m.choices || []).map((c, i) => `<button class="choice" data-i="${i}">${LETTERS[i]}) ${esc(c)}</button>`).join("")}</div>
+      <p class="muted" hidden><b>الشرح:</b> ${esc(m.explanation || "راجع الدرس ده تاني.")}</p>
+      <p style="margin-top:8px"><button class="btn small ghost" data-act="del">شيله من الدفتر</button></p>
+    </div>`).join("");
+
+  el.querySelectorAll("[data-mid]").forEach(card => {
+    const id = card.dataset.mid;
+    const m = list.filter(x => x.id === id)[0];
+    if (!m) return;
+    card.querySelectorAll(".choice").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const i = Number(btn.dataset.i);
+        card.querySelectorAll(".choice").forEach(b => { b.disabled = true; });
+        card.querySelector("p.muted").hidden = false;
+        if (i === m.correct) {
+          btn.classList.add("right");
+          if (window.NibrasMistakes) window.NibrasMistakes.remove(id);
+          if (window.NibrasXP) window.NibrasXP.award(window.NibrasXP.RULES.mistakeFixed, "غلطة اتحلت");
+          toast("صح! اتشال من الدفتر ✓");
+          setTimeout(renderMistakes, 1000);
+        } else {
+          btn.classList.add("wrong");
+          card.querySelectorAll(".choice").forEach(b => { if (Number(b.dataset.i) === m.correct) b.classList.add("right"); });
+          toast("لسه غلط — اقرا الشرح تحت السؤال.");
+        }
+      });
+    });
+    const del = card.querySelector('[data-act="del"]');
+    if (del) del.addEventListener("click", () => { if (window.NibrasMistakes) window.NibrasMistakes.remove(id); renderMistakes(); });
+  });
+}
+
 function renderAttempts() {
   const at = attempts();
   const el = $("#attemptsList");
   if (!el) return;
-  el.innerHTML = at.length ? at.slice().reverse().map(a => `<p>📝 ${esc(a.kind)} — <b>${a.correctCount}/${a.totalQuestions}</b> (${a.percentage}%) — ${fmtDate(a.date || a.submittedAt)}</p>`).join("") : "<p class=\"muted\">لسه ممتحنتش ولا امتحان.</p>";
+  el.innerHTML = at.length ? at.slice().reverse().map(a => `<p>📝 ${esc(a.kind)} — <b><bdi dir="ltr">${a.correctCount}/${a.totalQuestions}</bdi></b> (<bdi dir="ltr">${a.percentage}%</bdi>) — ${fmtDate(a.date || a.submittedAt)}</p>`).join("") : "<p class=\"muted\">لسه ممتحنتش ولا امتحان.</p>";
   const mn = $("#mistakesNote");
   if (mn) { const w = wrongIds().length; mn.textContent = w ? `عندك ${w} سؤال غلطان فيهم قبل كده — امتحان الغلطات هيجيبهم لك تاني.` : "لسه مفيش غلطات مسجلة."; }
 }
@@ -396,7 +850,7 @@ async function getOfficial(question) {
 }
 function officialCardHTML(o) {
   return `<div class="ans-card" style="border:2px solid var(--green);background:var(--greenbg)">
-    <div class="who">✅ الإجابة الرسمية — من نموذج الإجابة (سؤال ${o.id} — ص ${o.page})</div>
+    <div class="who">✅ الإجابة الرسمية — من نموذج الإجابة (سؤال ${o.id}${o.page ? ` — ص ${o.page}` : ""})</div>
     <p><b>السؤال:</b> ${esc(o.question)}</p>
     <p><b>الإجابة الصح:</b> ${LETTERS[o.correctIndex]}) ${esc(o.correctText)}</p>
     <p><b>الشرح:</b> ${esc(o.explanation)}</p>
@@ -473,7 +927,7 @@ function fileToDataURLLocal(file) {
   });
 }
 function setOcrSource(note) { const el = $("#ocrSource"); if (el) el.textContent = note || ""; }
-$("#photoInput").addEventListener("change", async e => {
+on("#photoInput", "change", async e => {
   const f = e.target.files[0]; if (!f) return;
   let dataUrl = "";
   try { dataUrl = await fileToDataURLLocal(f); } catch { dataUrl = URL.createObjectURL(f); }
@@ -509,13 +963,7 @@ async function verifyDemo() {
   if (!MODELS) { toast("لسه بنجهز النماذج..."); return; }
   $("#demoOut").innerHTML = `<p class="muted">بنقرا المثال من الصورة الأول...</p>`;
   let extracted = "", readNote = "";
-  try {
-    const r = await fetch("/demo-photo.jpg");
-    const blob = await r.blob();
-    const dataUrl = await fileToDataURLLocal(blob);
-    const res = await readPhotoText(blob, dataUrl);
-    extracted = res.text; readNote = res.note;
-  } catch { readNote = "مقدرناش نقرا صورة المثال — هنتأكد من الحل المكتوب تحت الصورة."; }
+  readNote = "المثال مكتوب كنص تحت — مفيش صورة نقراها.";
   const head = extracted
     ? `<div class="ans-card"><div class="who">النص اللي اتقرا من صورة المثال</div><div style="white-space:pre-wrap">${esc(extracted)}</div><p class="muted" style="font-size:13px">${esc(readNote)}</p></div>`
     : `<p class="muted">${esc(readNote)}</p>`;
@@ -528,7 +976,7 @@ async function verifyDemo() {
 }
 
 // ---------- مكتبتي ----------
-$("#libInput").addEventListener("change", async e => {
+on("#libInput", "change", async e => {
   const f = e.target.files[0]; if (!f) return;
   const out = $("#libOut");
   out.innerHTML = `<div class="card"><p>بنستخرج النص من الملف على جهازك...</p></div>`;
@@ -586,7 +1034,7 @@ function startGeneratedExam() {
 function renderGenExam() {
   const q = genExam.qs[genExam.idx], total = genExam.qs.length;
   $("#libOut").innerHTML = `<div class="card"><h3>امتحان من ملفك — سؤال ${genExam.idx + 1} من ${total}</h3>
-    <p style="font-size:18px">${esc(q.q)}</p>
+    <p style="font-size:18px"${dirOf(q.q)}>${esc(q.q)}</p>
     ${q.choices.map((c, i) => `<button class="choice ${genExam.answers[q.id] === i ? "sel" : ""}" onclick="genAnswer('${q.id}',${i})">${LETTERS[i]}) ${esc(c)}</button>`).join("")}
     <div style="display:flex;gap:10px;margin-top:12px"><button class="btn ghost" ${genExam.idx === 0 ? "disabled" : ""} onclick="genGo(-1)">السابق</button>
     <button class="btn" ${genExam.idx === total - 1 ? "disabled" : ""} onclick="genGo(1)">التالي</button>
@@ -602,7 +1050,7 @@ function genSubmit() {
     return { ...q, yourAnswer: mine ?? null, ok };
   });
   $("#libOut").innerHTML = `<div class="card"><h3>نتيجتك: ${right}/${genExam.qs.length}</h3>
-    ${review.map(x => `<div class="ans-card"><p><b>${esc(x.q)}</b> — ${x.ok ? "صح" : "غلط"}</p>
+    ${review.map(x => `<div class="ans-card"><p><b${dirOf(x.q)}>${esc(x.q)}</b> — ${x.ok ? "صح" : "غلط"}</p>
     ${x.choices.map((c, i) => `<button class="choice ${i === x.correct ? "right" : i === x.yourAnswer ? "wrong" : ""}" disabled>${LETTERS[i]}) ${esc(c)}</button>`).join("")}
     <p><b>الشرح:</b> ${esc(x.explanation || "")}</p></div>`).join("")}</div>`;
   genExam = null;
@@ -626,7 +1074,7 @@ function renderAnalytics() {
     <h3 style="margin-top:16px">غلطاتك المتكررة</h3>
     ${repeated.length ? repeated.map(id => { const q = QUESTIONS.find(x => x.id === id); return `<p>س${id} — ${esc(q ? q.q.slice(0, 80) : "")}... (غلطت فيه ${wrongCount[id]} مرات)</p>`; }).join("") : "<p>مفيش غلطة اتكررت — كويس!</p>"}
     <h3 style="margin-top:16px">تطورك</h3>
-    ${at.map((a, i) => `<p>محاولة ${i + 1}: ${a.percentage}% (${a.correctCount}/${a.totalQuestions}) — ${fmtDate(a.date || a.submittedAt)}</p>`).join("")}`;
+    ${at.map((a, i) => `<p>محاولة ${i + 1}: <bdi dir="ltr">${a.percentage}%</bdi> (<bdi dir="ltr">${a.correctCount}/${a.totalQuestions}</bdi>) — ${fmtDate(a.date || a.submittedAt)}</p>`).join("")}`;
 }
 function renderPlan() {
   const at = attempts();
@@ -638,15 +1086,34 @@ function renderPlan() {
   }));
   const weak = Object.entries(topics).filter(([, v]) => v.c / v.t < 0.6).map(([t]) => t);
   const done = store.get("plan_done", {});
-  const items = [
-    ...weak.map(t => ({ id: "w:" + t, text: "راجع موضوع «" + t + "» من الباب الثاني وحل أسئلته تاني" })),
-    ...CHEM_CHAPTERS.filter(c => !c.includes("الثاني")).map(c => ({ id: "c:" + c, text: "ابدأ مذاكرة " + c + " (لسه مفيش أسئلة جاهزة — ارفع ملف)" })),
-    { id: "exam", text: "حل امتحان الباب الثاني الكامل (60 سؤال)" },
-    { id: "photo", text: "جرّب حل سؤال من صورة" }
+  const groups = [
+    {
+      id: "start", title: "١ · ابدأ من هنا", items: at.length ? [] : [{ id: "first", text: "حل أول امتحان — 10 أسئلة سريعة عشان نعرف مستواك" }]
+    },
+    {
+      id: "weak", title: "٢ · راجع ضعفك",
+      items: weak.map(t => ({ id: "w:" + t, text: "راجع موضوع «" + t + "» وحل أسئلته تاني" }))
+    },
+    {
+      id: "curriculum", title: "٣ · كمّل المنهج",
+      // مفيش أبواب مكتوبة بالإيد: بنعرض بس اللي عنده أسئلة فعلاً في البنك
+      items: [...new Set(QUESTIONS.map(q => q.topic).filter(Boolean))]
+        .filter(t => !Object.keys(topics).includes(t))
+        .slice(0, 6)
+        .map(t => ({ id: "t:" + t, text: "ذاكر «" + t + "» — فيه " + QUESTIONS.filter(q => q.topic === t).length + " سؤال في البنك" }))
+    },
+    {
+      id: "practice", title: "٤ · امتحانات وتدريب",
+      items: [
+        { id: "exam", text: "حل امتحان كامل من امتحانات المنهج" },
+        { id: "photo", text: "جرّب حل سؤال من صورة" }
+      ]
+    }
   ];
-  if (!at.length) items.unshift({ id: "first", text: "حل أول امتحان — 10 أسئلة سريعة عشان نعرف مستواك" });
-  el.innerHTML = items.length ? items.map(it => `<label style="display:block;padding:10px 0;border-bottom:1px solid var(--line)"><input type="checkbox" ${done[it.id] ? "checked" : ""} onchange="togglePlan('${esc(it.id)}',this.checked)" style="width:auto"> ${esc(it.text)}</label>`).join("")
-    : "<p>مفيش عناصر — انت خلصت كل حاجة!</p>";
+  const shown = groups.filter(g => g.items.length);
+  el.innerHTML = shown.length ? shown.map(g => `<div class="card plan-group"><h3>${esc(g.title)}</h3>` +
+    g.items.map(it => `<label><input type="checkbox" ${done[it.id] ? "checked" : ""} onchange="togglePlan('${esc(it.id)}',this.checked)"> <span>${esc(it.text)}</span></label>`).join("") +
+    `</div>`).join("") : "<p>مفيش عناصر — انت خلصت كل حاجة!</p>";
 }
 function togglePlan(id, v) { const d = store.get("plan_done", {}); d[id] = v; store.set("plan_done", d); }
 
@@ -691,9 +1158,16 @@ function renderSettings() {
     : "لسه بنجيب حالة النماذج...";
 }
 function clearMyData() {
-  if (!confirm("هتمسح كل بياناتك من جهازك (محاولاتك وخطتك)؟")) return;
-  Object.keys(localStorage).filter(k => k.startsWith("nbrs_")).forEach(k => localStorage.removeItem(k));
-  renderHome(); renderSubjects(); renderAttempts(); toast("تمام، مسحنا بياناتك من جهازك.");
+  const msg = "هتمسح كل بياناتك من جهازك (محاولاتك وخطتك)؟";
+  const wipe = () => {
+    Object.keys(localStorage).filter(k => k.startsWith("nbrs_")).forEach(k => localStorage.removeItem(k));
+    renderHome(); renderSubjects(); renderAttempts(); toast("تمام، مسحنا بياناتك من جهازك.");
+  };
+  if (window.NibrasUI) {
+    NibrasUI.confirm(msg, { title: "مسح بياناتك", ok: "امسح" }).then(ok => { if (ok) wipe(); });
+    return;
+  }
+  if (confirm(msg)) wipe();
 }
 
 // ---------- تشغيل ----------
@@ -703,6 +1177,16 @@ if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.clo
   // Migrate-on-read write-back: legacy attempts are normalized once (wrong
   // number -> wrongCount, etc.) so every later read is already canonical.
   try { store.set("attempts", attempts()); } catch {}
-  renderHome(); renderSubjects(); renderBank(); renderAttempts(); resumeExam();
+  // كل رسمة لوحدها: قسم ناقص ما يكسرش الصفحة كلها
+  [renderHome, renderSubjects, renderBank, renderAttempts, resumeExam].forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
   loadModels();
+})();
+
+// أول تحميل: خريطة «أذاكر إيه دلوقتي» ووضعك لازم يترسموا على طول
+(function bootHomeCards() {
+  const run = () => { try { renderHome(); renderStudyNow(); } catch (e) { /* الشاشة بتترسم عند فتح التاب */ } };
+  if (typeof document === "undefined") return;
+  if (document.readyState === "loading" && typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", run);
+  else run();
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("load", run);
 })();

@@ -9,10 +9,10 @@
 * { box-sizing: border-box; }
 html, body { overflow-x: hidden; }
 body {
-  margin: 0; font-family: 'Tajawal', 'Cairo', system-ui, sans-serif;
+  margin: 0; font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif;
   background: var(--bg); color: var(--ink); line-height: 1.7; font-size: 16px;
 }
-h1, h2, h3, h4 { font-family: 'Cairo', sans-serif; line-height: 1.4; margin: 0 0 8px; }
+h1, h2, h3, h4 { font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; line-height: 1.4; margin: 0 0 8px; }
 a { color: var(--green); }
 p { margin: 0 0 10px; }
 .wrap { max-width: 960px; margin: 0 auto; padding: 0 14px 40px; }
@@ -22,7 +22,7 @@ header.top .wrap { padding-bottom: 0; }
 .logo {
   width: 50px; height: 50px; border-radius: 14px; background: var(--amber); color: #3A2A00;
   display: flex; align-items: center; justify-content: center;
-  font-family: 'Cairo'; font-weight: 900; font-size: 26px; flex-shrink: 0;
+  font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; font-weight: 900; font-size: 26px; flex-shrink: 0;
 }
 .brand h1 { font-size: 22px; margin: 0; }
 .brand small { display: block; font-size: 13px; opacity: .9; }
@@ -53,7 +53,7 @@ nav.tabs a.active { background: var(--amber); color: #3A2A00; border-color: var(
 .muted { color: var(--muted); font-size: 14px; }
 label { display: block; font-weight: 700; margin: 12px 0 4px; }
 label.inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
-input[type="text"], input[type="password"], select, textarea {
+input[type="text"], input[type="password"], input[type="search"], select, textarea {
   width: 100%; font-family: inherit; font-size: 16px; padding: 10px 12px;
   border: 1.5px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
 }
@@ -69,12 +69,12 @@ form .btn { margin-top: 14px; }
   background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
   padding: 14px; text-align: center;
 }
-.stat strong { display: block; font-size: 26px; color: var(--green); font-family: 'Cairo'; }
+.stat strong { display: block; font-size: 26px; color: var(--green); font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; }
 .stat span { font-size: 14px; color: var(--muted); }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 15px; }
 th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: right; vertical-align: top; }
-th { background: var(--bg); font-family: 'Cairo'; }
+th { background: var(--bg); font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; }
 details.qcard {
   border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0;
   background: #fff;

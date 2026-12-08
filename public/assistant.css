@@ -8,7 +8,7 @@
   --ai-userbg:#0B6B4F; --ai-userink:#fff; --ai-chipbg:#F1EFEA;
   box-sizing:border-box; max-width:100%; overflow-x:hidden;
   background:var(--ai-bg); color:var(--ai-ink); border:1px solid var(--ai-line);
-  border-radius:18px; font-family:'Tajawal','Cairo',system-ui,sans-serif;
+  border-radius:18px; font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif;
 }
 #aiWorkspace[data-theme="dark"]{
   --ai-bg:#141A17; --ai-card:#1E2622; --ai-ink:#EDEFEA; --ai-muted:#9AA39D;
@@ -23,7 +23,7 @@
 /* الشريط العلوي */
 .ai-topbar{display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--ai-line); background:var(--ai-card)}
 .ai-topbar-title{display:flex; flex-direction:column; line-height:1.35; min-width:0; flex:1}
-.ai-topbar-title b{font-family:'Cairo'; font-size:18px}
+.ai-topbar-title b{font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; font-size:18px}
 .ai-topbar-title span{font-size:12.5px; color:var(--ai-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .ai-icon-btn{background:var(--ai-chipbg); border:1px solid var(--ai-line); border-radius:10px; min-width:38px; height:38px; padding:0 8px; font-size:17px; color:var(--ai-ink)}
 .ai-new-btn{background:var(--ai-green); color:#fff; border:none; border-radius:10px; padding:9px 12px; font-weight:700; font-size:14px; white-space:nowrap}
@@ -38,7 +38,7 @@
 .ai-chat-item.active{background:var(--ai-greenbg); border-color:var(--ai-green)}
 .ai-chat-item .t{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14.5px}
 .ai-chat-item .pin{font-size:13px; color:var(--ai-amber)}
-.ai-chat-item .mini{font-size:12px; color:var(--ai-muted); padding:2px 4px; border-radius:6px}
+.ai-chat-item .mini{font-size:12px; color:var(--ai-ink); padding:2px 4px; border-radius:6px}
 .ai-chat-item .mini:hover{background:var(--ai-line)}
 .ai-side-note{font-size:12.5px; color:var(--ai-muted); margin:4px 2px 0; line-height:1.6}
 .ai-side-btn{background:var(--ai-chipbg); border:1px solid var(--ai-line); border-radius:10px; padding:9px; font-weight:700; font-size:14px; color:var(--ai-ink)}
@@ -49,7 +49,7 @@
 
 /* شاشة الترحيب */
 .ai-welcome{background:var(--ai-card); border:1px solid var(--ai-line); border-radius:16px; padding:18px 16px}
-.ai-welcome h2{font-family:'Cairo'; margin:0 0 6px; font-size:21px}
+.ai-welcome h2{font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif; margin:0 0 6px; font-size:21px}
 .ai-welcome p{margin:0 0 12px; color:var(--ai-muted)}
 .ai-welcome h4{margin:14px 0 8px; font-size:15px}
 .ai-chips{display:flex; flex-wrap:wrap; gap:8px}
@@ -169,3 +169,154 @@
   .ai-new-btn{font-size:13px}
   .ai-send-btn{padding:12px 10px}
 }
+
+
+/* ===== إصلاحات العرض والموبايل (مسودة) ===== */
+.ai-answer,.ai-model-body{white-space:normal}
+.ai-attach-preview[hidden],.ai-mode-row[hidden],.ai-examgen-row[hidden],.ai-picker[hidden]{display:none !important}
+.ai-answer h3,.ai-answer h4,.ai-model-body h3,.ai-model-body h4{margin:12px 0 6px;font-size:15.5px;color:var(--ai-green);font-family:'iPhoneArabic','ArabicUIText','Rubik',system-ui,sans-serif}
+.ai-answer p,.ai-model-body p{margin:6px 0}
+.ai-answer ul,.ai-answer ol,.ai-model-body ul,.ai-model-body ol{margin:6px 0;padding-inline-start:20px}
+.ai-answer li,.ai-model-body li{margin:3px 0}
+.ai-answer code,.ai-model-body code{background:var(--ai-chipbg);border-radius:6px;padding:1px 5px;font-size:14px}
+.ai-models-wrap{margin-top:10px;border:1px solid var(--ai-line);border-radius:14px;background:var(--ai-card);overflow:hidden}
+.ai-models-wrap>summary{cursor:pointer;padding:11px 14px;font-weight:800;font-size:14.5px;color:var(--ai-green);list-style:none}
+.ai-models-wrap>summary::-webkit-details-marker{display:none}
+.ai-models-wrap>summary::before{content:"▸ ";display:inline-block}
+.ai-models-wrap[open]>summary::before{content:"▾ "}
+.ai-models-wrap .ai-models{padding:0 10px 10px}
+.ai-options-btn{display:none;align-items:center;gap:6px;background:var(--ai-chipbg);border:1px solid var(--ai-line);border-radius:10px;padding:7px 12px;font-weight:700;font-size:14px;color:var(--ai-ink);margin-bottom:8px}
+
+@media (max-width:720px){
+  #aiWorkspace{display:flex;flex-direction:column;height:calc(100dvh - 128px);min-height:0}
+  .ai-layout{flex:1;min-height:0;max-height:none;overflow:hidden}
+  .ai-main{min-height:0}
+  .ai-messages{flex:1;min-height:0;overflow-y:auto}
+  .ai-composer{position:sticky;bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .ai-mode-row,.ai-examgen-row,.ai-controls-row,.ai-composer-note{display:none}
+  .ai-mode-row.open{display:flex;flex-wrap:nowrap;overflow-x:auto}
+  .ai-examgen-row.open:not([hidden]){display:flex;flex-wrap:nowrap;overflow-x:auto}
+  .ai-controls-row.open{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .ai-controls-row::-webkit-scrollbar{display:none}
+  .ai-ctl,.ai-mode-chip{flex:0 0 auto}
+  .ai-options-btn{display:inline-flex}
+  #aiWorkspace textarea,#aiWorkspace input,#aiWorkspace select{font-size:16px}
+}
+
+/* بطاقة الإجابة: الإجابة لوحدها في المقدمة، والباقي ورا التاب */
+.ai-answer-card{background:var(--ai-card); border:1px solid var(--ai-line); border-inline-start:4px solid var(--ai-green); border-radius:14px; padding:14px 16px; box-shadow:0 1px 2px rgba(16,24,20,.04)}
+.ai-answer-card .ai-answer{line-height:1.9; font-size:15.8px}
+.ai-answer-foot{margin-top:10px; padding-top:8px; border-top:1px dashed var(--ai-line); font-size:12px; color:var(--ai-muted)}
+.ai-answer-wait{display:flex; align-items:center; gap:10px; border-inline-start-color:var(--ai-amber)}
+.ai-answer-wait p{margin:0; color:var(--ai-muted); font-size:14px}
+.ai-typing{display:inline-flex; gap:4px}
+.ai-typing i{width:7px; height:7px; border-radius:50%; background:var(--ai-green); opacity:.35; animation:aiTyping 1.1s infinite}
+.ai-typing i:nth-child(2){animation-delay:.15s}
+.ai-typing i:nth-child(3){animation-delay:.3s}
+@keyframes aiTyping{0%,80%,100%{opacity:.25; transform:translateY(0)} 40%{opacity:1; transform:translateY(-3px)}}
+
+/* ===== تحسين المظهر: تباين أنضف ومسافات أهدى ===== */
+#aiWorkspace{
+  --ai-bg:#FAF7F1; --ai-card:#fff; --ai-ink:#1B2621; --ai-muted:#5F6B63;
+  --ai-line:#E8E0D1; --ai-green:#0A6146; --ai-green2:#0E7A5A; --ai-chipbg:#F2EEE4;
+}
+#aiWorkspace .ai-topbar{background:linear-gradient(135deg,#0A6146,#0E7A5A 65%,#128A66); border-bottom:none; color:#fff; padding:11px 12px}
+#aiWorkspace .ai-topbar-title b{color:#fff; font-size:17px; letter-spacing:-.2px}
+#aiWorkspace .ai-topbar-title span{color:rgba(255,255,255,.82)}
+#aiWorkspace .ai-topbar .ai-icon-btn{background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.28); color:#fff}
+/* أزرار المرفقات في الشريط التحتاني: نص واضح بدل إيموجي مش موجود في كل الخطوط */
+#aiWorkspace .ai-input-row .ai-icon-btn{width:auto; min-width:0; padding:0 10px; font-size:13px; font-weight:700; height:48px; color:var(--ai-ink); background:var(--ai-chipbg); border:1px solid var(--ai-line)}
+#aiWorkspace .ai-new-btn{background:#E9A11F; color:#3A2A00; box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#aiWorkspace .ai-messages{background:var(--ai-bg); padding:14px 12px; gap:12px}
+#aiWorkspace .ai-bubble{background:var(--ai-green); color:#fff; border-radius:16px 16px 4px 16px; padding:10px 14px; font-size:15.5px; box-shadow:0 2px 8px rgba(10,97,70,.18)}
+#aiWorkspace .ai-answer-card{border-radius:16px; padding:16px 18px; box-shadow:0 1px 2px rgba(27,38,33,.05),0 6px 18px rgba(27,38,33,.05)}
+#aiWorkspace .ai-answer{font-size:15.8px; line-height:1.9}
+#aiWorkspace .ai-answer-foot{font-size:11.5px; letter-spacing:.1px}
+#aiWorkspace .ai-composer{background:var(--ai-card); border-top:1px solid var(--ai-line); padding:10px 12px; gap:8px}
+#aiWorkspace .ai-send-btn{background:var(--ai-green); color:#fff; border:none; border-radius:12px; font-weight:800}
+#aiWorkspace .ai-options-btn{background:var(--ai-chipbg); border-color:var(--ai-line); color:var(--ai-ink)}
+#aiWorkspace .ai-models-wrap{border-radius:16px}
+#aiWorkspace .ai-models-wrap>summary{font-size:13.5px; color:var(--ai-muted); font-weight:700}
+#aiWorkspace .ai-mini-btn{font-size:12.5px; color:var(--ai-muted)}
+#aiWorkspace .ai-msg-actions{gap:6px; margin-top:8px}
+#aiWorkspace :focus-visible{outline:3px solid rgba(14,122,90,.4); outline-offset:2px}
+
+#aiWorkspace .ai-topbar .ai-icon-btn{width:auto; min-width:0; padding:0 9px; font-size:12.5px; font-weight:700}
+
+/* الهيدر: زرار الوضع بحجم نصه مش مضغوط */
+#aiWorkspace .ai-topbar .ai-icon-btn{flex:0 0 auto; white-space:nowrap}
+/* الموبايل: خانة الكتابة سطر لوحدها، وأزرار المرفقات تحتها */
+@media (max-width:720px){
+  #aiWorkspace .ai-input-row{flex-wrap:wrap; gap:8px}
+  #aiWorkspace .ai-input-row textarea{order:1; flex:1 1 100%; min-height:44px}
+  #aiWorkspace .ai-input-row #aiSendBtn{order:3; height:42px}
+  #aiWorkspace .ai-input-row .ai-icon-btn{order:2; height:42px}
+}
+
+/* ---------- الحركة واللون (2026-12-08) ---------- */
+@keyframes aiIn{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+#aiWorkspace .ai-msg{animation:aiIn .24s ease-out both}
+#aiWorkspace .ai-answer-card{transition:box-shadow .18s ease, transform .18s ease}
+#aiWorkspace .ai-answer-card:hover{box-shadow:0 8px 20px rgba(11,107,79,.10); transform:translateY(-1px)}
+#aiWorkspace .ai-msg.user .ai-bubble{background:linear-gradient(135deg, var(--ai-userbg), var(--ai-green2))}
+#aiWorkspace .ai-mini-btn, #aiWorkspace .ai-new-btn, #aiWorkspace .ai-icon-btn,
+#aiWorkspace .ai-send-btn, #aiWorkspace .ai-attach-btn{transition:background .16s ease, color .16s ease, transform .12s ease, box-shadow .16s ease}
+#aiWorkspace .ai-mini-btn:active, #aiWorkspace .ai-new-btn:active, #aiWorkspace .ai-icon-btn:active,
+#aiWorkspace .ai-send-btn:active, #aiWorkspace .ai-attach-btn:active{transform:scale(.97)}
+#aiWorkspace .ai-chat-item{transition:background .16s ease, border-color .16s ease}
+#aiWorkspace .ai-chat-item .d{font-size:11px; color:var(--ai-muted); flex:0 0 auto}
+#aiWorkspace .ai-chat-item .mini{opacity:.78; font-size:11.5px; transition:opacity .16s ease, background .16s ease}
+#aiWorkspace .ai-chat-item:hover .mini, #aiWorkspace .ai-chat-item.active .mini, #aiWorkspace .ai-chat-item:focus-within .mini{opacity:1}
+#aiWorkspace .ai-models-wrap summary{transition:color .16s ease}
+#aiWorkspace .ai-models-wrap summary:hover{color:var(--ai-green)}
+@media (prefers-reduced-motion: reduce){#aiWorkspace *{animation:none !important; transition:none !important}}
+
+/* صف المحادثة في سطرين: الاسم لوحده فوق، والتاريخ والأزرار تحت */
+#aiWorkspace .ai-chat-item{flex-direction:column; align-items:stretch; gap:4px}
+#aiWorkspace .ai-chat-item .row1{display:flex; min-width:0}
+#aiWorkspace .ai-chat-item .row2{display:flex; align-items:center; gap:5px; flex-wrap:wrap}
+#aiWorkspace .ai-chat-item .t{font-size:14px; font-weight:600}
+/* سكريم خفيف ورا الشريط الجانبي على الموبايل */
+@media (max-width:720px){
+  .ai-layout:has(.ai-sidebar.open)::before{content:""; position:absolute; inset:0; background:rgba(0,0,0,.28); z-index:19}
+}
+
+/* صورة مولّدة جوه المحادثة */
+#aiWorkspace .ai-gen-img{width:100%; border-radius:12px; display:block; background:var(--ai-chipbg)}
+
+/* ===== تكبير نص المساعد خطوة ===== */
+.ai-bubble{font-size:16.5px;line-height:1.85}
+.ai-best h3{font-size:17.5px}
+.ai-answer h3,.ai-answer h4,.ai-model-body h3,.ai-model-body h4{font-size:17px}
+.ai-answer p,.ai-answer li,.ai-model-body p,.ai-model-body li{font-size:16.5px;line-height:1.85}
+.ai-consensus li,.ai-warn,.ai-note{font-size:15.5px;line-height:1.8}
+.ai-consensus h4{font-size:16.5px}
+.ai-msg-meta{font-size:13px}
+#aiWorkspace textarea,#aiWorkspace input,#aiWorkspace select{font-size:17px}
+.ai-chip,.ai-subj,.ai-action,.ai-new-btn,.ai-side-btn{font-size:15px}
+
+#aiStatusLine:empty{display:none}
+.ai-topbar-meta:empty{display:none}
+
+/* ---------- شريط الكتابة الرفيع + أدوات المرفقات في قايمة ---------- */
+.ai-actions{display:flex;gap:6px;flex-wrap:wrap;padding:0 0 8px}
+.ai-actions[hidden]{display:none}
+.ai-plus-btn{width:44px;min-width:44px;height:44px;font-size:20px;line-height:1;font-weight:800}
+.ai-plus-btn.on{background:var(--ai-greenbg);border-color:var(--ai-green);color:var(--ai-green)}
+@media (max-width:720px){
+  #aiWorkspace{height:calc(100dvh - 96px)}
+  #aiWorkspace .ai-input-row{flex-wrap:nowrap;gap:6px;align-items:flex-end}
+  #aiWorkspace .ai-input-row textarea{order:0;flex:1 1 auto;min-height:44px;max-height:96px;font-size:15.5px;padding:10px 12px}
+  #aiWorkspace .ai-input-row #aiSendBtn{order:0;height:44px;padding:0 14px;font-size:14.5px}
+  #aiWorkspace .ai-input-row .ai-icon-btn{order:0;height:44px;width:auto;min-width:44px}
+  #aiWorkspace .ai-composer{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  #aiWorkspace .ai-options-btn{margin-bottom:6px;padding:6px 10px;font-size:13px}
+  #aiWorkspace .ai-messages{padding:12px 10px 14px}
+}
+/* كروت الأسئلة جوه الشات */
+.ai-gen-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.ai-gen-q .ai-gen-stem{font-weight:700;line-height:1.85;margin:0 0 10px;font-size:15.5px}
+.ai-gen-q .choice{font-size:15px;line-height:1.7}
+.ai-gen-q .tick{color:var(--ai-green)}
+.ai-gen-q .ai-gen-ans{margin:10px 0 0;font-size:14.5px;color:var(--ai-green)}
+.ai-gen-q .ai-gen-exp{margin:6px 0 0;font-size:14.5px;line-height:1.8;background:var(--ai-bg);border-radius:10px;padding:9px 11px}

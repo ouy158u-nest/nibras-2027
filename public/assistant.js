@@ -40,6 +40,17 @@ const jaccard = (typeof window.jaccard === "function") ? window.jaccard : jaccar
 
 /* ---------- الحالة ---------- */
 let REG = null;                 // رد /api/models
+// الموديل الأساسي اللي بيرد على الطالب. أقوى موديل متوصل فعلاً على السيرفر
+// (Gemini 3.5 Flash). باقي نماذج المستوى بتراجع وراه وبتظهر في تاب «مراجعة النماذج».
+const PRIMARY_ID = "gemini:gemini-3.5-flash-lite";
+// لو الأساسي فشل، بنجرّب اللي بعده بالترتيب (اتأكدنا منهم حيّاً: ٢.٤ ث و٠.٦ ث و٠.٧ ث)
+const PRIMARY_FALLBACKS = ["groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-20b"];
+// توجيه السرعة: سؤال قصير ومباشر → الموديل الأسرع (Qwen، اتقاس ٠.٦ ث)،
+// وسؤال محتاج شرح/خطوات → الموديل الأدق (Gemini Flash-Lite، ٢.٤ ث).
+function primaryChain() {
+  // الجودة قبل السرعة: الموديل الأدق الأول دايمًا، والبدائل بترتيب ثابت.
+  return [PRIMARY_ID, ...PRIMARY_FALLBACKS];
+}
 let currentChatId = null;
 let sending = false;
 let masterCtl = null;
@@ -64,13 +75,15 @@ const UI_LEVELS = [
 ];
 const MODES = [
   { key: "default", label: "عادي",             prefix: "" },
-  { key: "teacher", label: "👨‍🏫 معلم",        prefix: "اشرح الدرس ده بالعربي المصري البسيط خطوة بخطوة، مع مثال من الحياة، وبعدين اسألني سؤال تدريبي قصير. الدرس/السؤال: " },
-  { key: "solver",  label: "✏️ حلّال امتحانات", prefix: "حل السؤال ده خطوة بخطوة بالعربي المصري، واشرح كل خطوة ليه، وفي الآخر قول الإجابة النهائية بوضوح. السؤال: " },
-  { key: "image",   label: "🖼 حل من صورة",     prefix: "" },
-  { key: "examgen", label: "📝 ولّد امتحان",    prefix: "" },
-  { key: "revision",label: "🔁 مراجعة غلطاتي",  prefix: "" },
-  { key: "steps",   label: "🪜 خطوة بخطوة",    prefix: "حل خطوة بخطوة بالتفصيل، كل خطوة في سطر لوحدها مع سببها. السؤال: " },
-  { key: "socratic",label: "❓ سقراطي",        prefix: "متجاوبش على طول — اسألني سؤال واحد في كل مرة يقودني للإجابة بنفسي، واستنى ردي قبل السؤال اللي بعده. السؤال: " }
+  { key: "teacher", label: "معلم",        prefix: "اشرح الدرس ده بالعربي المصري البسيط خطوة بخطوة، مع مثال من الحياة، وبعدين اسألني سؤال تدريبي قصير. الدرس/السؤال: " },
+  { key: "solver",  label: "حلّال امتحانات", prefix: "حل السؤال ده خطوة بخطوة بالعربي المصري، واشرح كل خطوة ليه، وفي الآخر قول الإجابة النهائية بوضوح. السؤال: " },
+  { key: "image",   label: "حل من صورة",     prefix: "" },
+  { key: "examgen", label: "ولّد امتحان",    prefix: "" },
+  { key: "revision",label: "مراجعة غلطاتي",  prefix: "" },
+  { key: "steps",   label: "خطوة بخطوة",    prefix: "حل خطوة بخطوة بالتفصيل، كل خطوة في سطر لوحدها مع سببها. السؤال: " },
+  { key: "socratic",label: "سقراطي",        prefix: "متجاوبش على طول — اسألني سؤال واحد في كل مرة يقودني للإجابة بنفسي، واستنى ردي قبل السؤال اللي بعده. السؤال: " },
+  { key: "summary", label: "لخّص",           serverKey: "default", prefix: "لخّص الكلام اللي جاي في ٥ نقاط قصيرة مرقّمة، كل نقطة سطر واحد، وفي الآخر سطر «الإجابة النهائية:» فيه أهم فكرة. النص: " },
+  { key: "simpler", label: "اشرح أبسط",      serverKey: "teacher", prefix: "اشرح الفكرة دي أبسط ما يمكن، بجملة واحدة الأول، وبعدين مثال من الحياة اليومية، من غير أي مصطلحات معقدة. الفكرة: " }
 ];
 const modeOf = k => MODES.find(m => m.key === k) || MODES[0];
 const levelOf = k => UI_LEVELS.find(l => l.key === k) || UI_LEVELS[1];
@@ -150,9 +163,21 @@ async function loadModels() {
   renderStatus(); renderModelPicker(); renderLevelPicker(); renderCountNote(); renderAdmin();
 }
 const workingList = () => (REG && Array.isArray(REG.working)) ? REG.working : [];
+// أسماء مقروءة للموديلات الشغالة — بتشتغل حتى لو /api/models لسه مجاش.
+const MODEL_NAMES = {
+  "gemini:gemini-3.5-flash": "Gemini 3.5 Flash",
+  "gemini:gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+  "groq:qwen/qwen3.8-27b": "Qwen 3.8 27B",
+  "groq:openai/gpt-oss-20b": "GPT-OSS 20B",
+  "groq:allam-2-7b": "Allam 2 7B"
+};
+const modelShort = id => {
+  const w = workingList().find(x => x.id === id);
+  return w ? w.name : (MODEL_NAMES[id] || String(id || ""));
+};
 const modelDisplay = id => {
   const w = workingList().find(x => x.id === id);
-  return w ? w.name + " (" + w.provider + ")" : id;
+  return w ? w.name + " (" + w.provider + ")" : (MODEL_NAMES[id] || id);
 };
 const modelIsVision = id => {
   // قدرة الرؤية من السجل الحقيقي (capabilities) لو متاح، وإلا من حقل vision
@@ -248,6 +273,18 @@ function touchChat(chat) {
   const i = list.findIndex(c => c.id === chat.id);
   if (i >= 0) { list[i] = chat; saveChats(list); }
 }
+// تاريخ مختصر للمحادثة: النهاردة / إمبارح / يوم-شهر
+function relDay(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  const now = new Date();
+  const day = 24 * 60 * 60 * 1000;
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const b = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (a === b) return "النهاردة";
+  if (b - a === day) return "إمبارح";
+  const months = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
+  return d.getDate() + " " + months[d.getMonth()];
+}
 function chatTitleFrom(text) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   return t ? (t.length > 42 ? t.slice(0, 42) + "…" : t) : "محادثة جديدة";
@@ -262,10 +299,13 @@ function renderChatList() {
   list = list.slice().sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
   if (!list.length) { box.innerHTML = `<p class="ai-empty">${q ? "مفيش محادثة مطابقة." : "لسه مفيش محادثات — اسأل أول سؤال."}</p>`; return; }
   box.innerHTML = list.map(c => `<div class="ai-chat-item ${c.id === currentChatId ? "active" : ""}" data-id="${esc(c.id)}">
-    <span class="t" title="${esc(c.title)}">${c.pinned ? "📌 " : ""}${esc(c.title)}</span>
-    <button class="mini" data-act="pin" title="${c.pinned ? "إلغاء التثبيت" : "تثبيت"}">${c.pinned ? "📌" : "📍"}</button>
-    <button class="mini" data-act="rename" title="تغيير الاسم">✏️</button>
-    <button class="mini" data-act="del" title="حذف">🗑</button>
+    <div class="row1"><span class="t" title="${esc(c.title)}">${c.pinned ? "★ " : ""}${esc(c.title)}</span></div>
+    <div class="row2">
+      <span class="d">${esc(relDay(c.updatedAt))}</span>
+      <button class="mini" data-act="pin" title="${c.pinned ? "إلغاء التثبيت" : "تثبيت"}">${c.pinned ? "شيل" : "ثبّت"}</button>
+      <button class="mini" data-act="rename" title="تغيير الاسم">اسم</button>
+      <button class="mini" data-act="del" title="حذف">حذف</button>
+    </div>
   </div>`).join("");
   box.querySelectorAll(".ai-chat-item").forEach(el => {
     el.addEventListener("click", e => {
@@ -302,9 +342,9 @@ function renderChatList() {
 /* ---------- العرض: منطقة الرسائل ---------- */
 const SUBJECTS = ["كيمياء", "فيزياء", "أحياء", "لغة عربية", "لغة إنجليزية", "رياضيات"];
 const SUGGESTED = [
-  "اشرح لي الفرق بين الكشف عن الكاتيونات والأنيونات",
-  "ليه زيادة الحرارة بتسرّع التفاعل؟",
-  "اشرح قاعدة لوشاتلييه بمثال"
+  "اشرح لي درس من المنهج بأبسط شكل",
+  "لخّص لي فصل في ٥ نقط",
+  "حلّ سؤال من الكتاب خطوة بخطوة"
 ];
 function renderWelcome(into) {
   into.innerHTML = `<div class="ai-welcome">
@@ -317,10 +357,10 @@ function renderWelcome(into) {
     <h4>أوامر سريعة:</h4>
     <div class="ai-actions">
       <button class="ai-action" data-act="explain">📖 اشرح لي درس</button>
-      <button class="ai-action" data-act="solve">✏️ حل سؤال</button>
-      <button class="ai-action" data-act="image">🖼 حل من صورة</button>
-      <button class="ai-action" data-act="examgen">📝 ولّد لي امتحان</button>
-      <button class="ai-action" data-act="revision">🔁 راجع غلطاتي</button>
+      <button class="ai-action" data-act="solve">حل سؤال</button>
+      <button class="ai-action" data-act="image">حل من صورة</button>
+      <button class="ai-action" data-act="examgen">ولّد لي امتحان</button>
+      <button class="ai-action" data-act="revision">راجع غلطاتي</button>
       <button class="ai-action" data-act="compare">⚖️ قارن بين النماذج</button>
       <button class="ai-action" data-act="plan">🗓 اعمل لي خطة مذاكرة</button>
     </div>
@@ -340,7 +380,7 @@ function quickAction(act) {
   if (act === "explain") { setMode("teacher"); c.value = "اشرح لي درس: "; }
   else if (act === "solve") { setMode("solver"); c.value = ""; }
   else if (act === "image") { setMode("image"); $("#aiImgInput").click(); return; }
-  else if (act === "examgen") { setMode("examgen"); c.value = "الكشف عن الكاتيونات"; }
+  else if (act === "examgen") { setMode("examgen"); c.value = ""; toast("اكتب الموضوع اللي عايز امتحان فيه."); }
   else if (act === "revision") { setMode("revision"); sendCurrent(); return; }
   else if (act === "compare") { setLevel("expert"); c.value = ""; toast("المستوى بقى «عميق» — اكتب سؤالك وهنقارن بين النماذج."); }
   else if (act === "plan") { setMode("default"); c.value = "اعمل لي خطة مذاكرة أسبوعية لتالتة ثانوي على حسب مستواي، بالعربي المصري."; }
@@ -353,10 +393,147 @@ function renderMessages() {
   if (!chat || !chat.messages.length) { renderWelcome(box); return; }
   chat.messages.forEach(m => {
     if (m.role === "user") box.appendChild(userBubble(m.text));
+    else if (m.genImage) box.appendChild(imageBubble(m.genImage));
     else box.appendChild(renderAssistantBlock(m));
   });
   box.scrollTop = box.scrollHeight;
 }
+function imageBubble(img) {
+  const d = document.createElement("div");
+  d.className = "ai-msg assistant";
+  if (!img || img.pending) {
+    d.innerHTML = `<div class="ai-answer-card ai-answer-wait"><div class="ai-typing"><i></i><i></i><i></i></div><p>بجهّز الصورة...</p></div>`;
+    return d;
+  }
+  d.innerHTML = `<div class="ai-answer-card"><img class="ai-gen-img" src="${esc(img.src)}" alt="${esc(img.caption || "صورة")}">
+    <div class="ai-answer-foot">${esc(img.caption || "")}</div></div>`;
+  const dl = document.createElement("a");
+  dl.className = "ai-mini-btn";
+  dl.textContent = "تنزيل الصورة";
+  dl.href = img.src; dl.download = "nibras-image.jpg";
+  if (navigator.canShare && window.File) {
+    try {
+      const sh = document.createElement("button");
+      sh.className = "ai-mini-btn"; sh.textContent = "مشاركة";
+      sh.addEventListener("click", async () => {
+        try {
+          const blob = await (await fetch(img.src)).blob();
+          const file = new File([blob], "nibras-solution.jpg", { type: blob.type || "image/jpeg" });
+          if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "حل من نِبراس" });
+          else toast("المشاركة مش مدعومة هنا — نزّل الصورة.");
+        } catch (e) { /* المستخدم قفل المشاركة */ }
+      });
+      acts.appendChild(sh);
+    } catch (e) {}
+  }
+  const acts = document.createElement("div");
+  acts.className = "ai-msg-actions"; acts.appendChild(dl);
+  d.appendChild(acts);
+  return d;
+}
+
+
+/* ختم الاسم: بنحط «Ibrahim Mohammed» بالكود تحت الصورة (مش بنسيبه للموديل) */
+async function signImage(src) {
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+  return await new Promise(function (resolve) {
+    var img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = function () {
+      try {
+        var W = img.naturalWidth || 1024, H = img.naturalHeight || 1024;
+        var band = Math.max(64, Math.round(H * 0.11));
+        var c = document.createElement("canvas");
+        c.width = W; c.height = H + band;
+        var x = c.getContext("2d");
+        x.drawImage(img, 0, 0, W, H);
+        x.fillStyle = "#FAF7F0"; x.fillRect(0, H, W, band);
+        x.fillStyle = "#0A6146"; x.fillRect(0, H, W, Math.max(2, Math.round(band * 0.045)));
+        var fs = Math.round(band * 0.42);
+        x.textAlign = "center"; x.textBaseline = "middle";
+        x.fillStyle = "#0A6146";
+        x.font = "600 " + fs + 'px "Playfair Display", Georgia, serif';
+        x.fillText("Ibrahim Mohammed", W / 2, H + band * 0.56);
+        resolve(c.toDataURL("image/png"));
+      } catch (e) { resolve(src); }
+    };
+    img.onerror = function () { resolve(src); };
+    img.src = src;
+  });
+}
+
+// توليد صورة للموضوع اللي في الخانة (بدون نص جوه الصورة — النص العربي بنكتبه إحنا)
+async function generateImageFrom(text) {
+  const topic = String(text || "").trim();
+  if (!topic) { toast("اكتب الموضوع اللي عايز صورة له الأول، وبعدين اضغط «اعمل صورة»."); return; }
+  let chat = currentChat(); if (!chat) chat = newChat(false);
+  chat.messages.push({ role: "user", text: "اعمل صورة عن: " + topic, ts: Date.now() });
+  const ph = { role: "assistant", genImage: { pending: true }, ts: Date.now() };
+  chat.messages.push(ph);
+  renderMessages();
+  // ١) موديل صور (لو الحصة متاحة) ٢) مكتبة نبراس المحلية (شغالة دايمًا) — وفي الحالتين الاسم بيتختم بالكود
+  var src = "", caption = "";
+  var prompt = "clean minimal educational illustration of the topic below. flat vector style, white background, no text, no letters, no words, no numbers, no labels. topic: " + topic;
+  try {
+    var r = await fetch("/api/image", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: topic }) });
+    var j = await r.json().catch(function () { return {}; });
+    if (j && j.ok && j.data) { src = "data:" + (j.mime || "image/png") + ";base64," + j.data; caption = "صورة عن: " + topic; }
+    else if (j && j.error) caption = "";
+  } catch (e) {}
+  if (!src) {
+    var svgUrl = (window.NibrasIllustrations && window.NibrasIllustrations.sceneDataUrl) ? window.NibrasIllustrations.sceneDataUrl(topic) : "";
+    if (svgUrl) { src = svgUrl; caption = "رسمة نبراس — " + topic; }
+  }
+  if (src) {
+    ph.genImage = { src: await signImage(src), caption: caption };
+    touchChat(chat); renderMessages();
+    if (typeof renderChatList === "function") renderChatList();
+    return;
+  }
+  ph.genImage = null;
+  ph.primary = { ok: true, text: "مفيش صورة المرة دي — جرّب صياغة تانية للموضوع، أو استخدم «صوّر الحل» بعد ما أشرح." };
+  touchChat(chat);
+  renderMessages();
+  if (typeof renderChatList === "function") renderChatList();
+}
+
+/* «حل في صورة»: flux بيرسم الرسمة من غير نص، والعربي بنركّبه إحنا في الكارت (solution-card.js) */
+async function answerToImage(text, title) {
+  const body = String(text || "").trim();
+  if (!body) { toast("مفيش إجابة أحوّلها لصورة."); return; }
+  if (typeof window.buildSolutionCard !== "function") { toast("كارت الحل مش محمّل — حدّث الصفحة."); return; }
+  let chat = currentChat(); if (!chat) chat = newChat(false);
+  const ph = { role: "assistant", genImage: { pending: true }, ts: Date.now() };
+  chat.messages.push(ph); renderMessages();
+
+  const topic = String(title || "").trim();
+  const prompt = "";   // السيرفر بيبني وصف الرسمة من الموضوع (ترجمة ل عناصر مرئية)
+  // ترتيب الصورة: مكتبة SVG المحلية ← Workers AI flux (لو الحصة متاحة) ← من غير صورة
+  let imageSrc = (window.NibrasIllustrations && window.NibrasIllustrations.dataUrl((topic || "") + " " + body)) || "";
+  // بنجرب مرتين: flux عشوائي، ولو أول رسمة طلعت مش مناسبة للموضوع بنجرب تاني
+  for (let attempt = 0; attempt < 2 && !imageSrc; attempt++) {
+    try {
+      const r = await fetch("/api/image", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: topic || body.slice(0, 300), checkTopic: topic || body.slice(0, 200) })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j && j.ok && j.data) imageSrc = "data:" + (j.mime || "image/jpeg") + ";base64," + j.data;
+      else if (!j || !j.rejected) break;   // مش مشكلة مناسبة → مفيش فايدة من التكرار
+    } catch (e) { break; }
+  }
+
+  try {
+    const card = await window.buildSolutionCard({ question: topic, answer: body, imageSrc, font: "iphone" });
+    ph.genImage = { src: card, caption: "حل في صورة" + (imageSrc ? "" : " (من غير رسمة المرة دي)") };
+  } catch (e) {
+    ph.genImage = null;
+    ph.primary = { ok: false, error: String((e && e.message) || e) };
+  }
+  touchChat(chat); renderMessages();
+  if (typeof renderChatList === "function") renderChatList();
+}
+
 function userBubble(text) {
   const d = document.createElement("div");
   d.className = "ai-msg user";
@@ -397,7 +574,7 @@ function modelCard(r, official, onRetry) {
   else if (r.ok === false) badge = `<span class="pill red">فشل</span>`;
   head.innerHTML = `${who}${ms}${badge}<span class="spacer"></span>`;
   const copyBtn = document.createElement("button");
-  copyBtn.className = "ai-mini-btn"; copyBtn.textContent = "📋 نسخ";
+  copyBtn.className = "ai-mini-btn"; copyBtn.textContent = "نسخ";
   copyBtn.addEventListener("click", () => copyText(r.ok ? r.answer : (r.error || "")));
   head.appendChild(copyBtn);
   if (r.ok) {
@@ -408,7 +585,7 @@ function modelCard(r, official, onRetry) {
   }
   if (r.ok === false && !r.pending && typeof onRetry === "function") {
     const rb = document.createElement("button");
-    rb.className = "ai-mini-btn"; rb.textContent = "↻ إعادة المحاولة";
+    rb.className = "ai-mini-btn"; rb.textContent = "إعادة المحاولة";
     rb.addEventListener("click", () => onRetry(r.model));
     head.appendChild(rb);
   }
@@ -419,7 +596,7 @@ function modelCard(r, official, onRetry) {
     body.innerHTML = `بيفكر<span class="dots"></span>`;
   } else if (r.ok) {
     body.className = "ai-model-body";
-    body.textContent = r.answer;
+    body.innerHTML = mdToHtml(r.answer);
   } else {
     body.className = "ai-model-err";
     body.textContent = "الموديل ده مش متاح دلوقتي: " + friendlyError(r.error);
@@ -427,67 +604,173 @@ function modelCard(r, official, onRetry) {
   d.appendChild(body);
   return d;
 }
+
+// ---- عرض الردود منسّق (مسودة) ----
+function mdToHtml(t){
+  if (!t) return "";
+  const esc2 = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  let h = esc2(t).replace(/\r\n/g, "\n");
+  h = h.replace(/^#{2,4}\s*(.+)$/gm, "<h4>$1</h4>");
+  h = h.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+  h = h.replace(/\*\*/g, "");
+  h = h.replace(/^\s*[-•*]\s+(.+)$/gm, "<li>$1</li>");
+  h = h.replace(/(?:<li>[\s\S]*?<\/li>\s*)+/g, m => "<ul>" + m + "</ul>");
+  h = h.replace(/\n{2,}/g, "</p><p>");
+  h = h.replace(/\n/g, "<br>");
+  h = "<p>" + h + "</p>";
+  h = h.replace(/<br>\s*(?=<li>)/g, "").replace(/(<\/li>)\s*<br>/g, "$1");
+  h = h.replace(/<p><\/p>/g, "");
+  h = h.replace(/<ul>([\s\S]*?)<\/ul>/g, (m, inner) => "<ul>" + inner.replace(/<\/?p>/g, "").replace(/<br>/g, "") + "</ul>");
+  return h;
+}
+
+// الرد اللي بيتعرض فوق: رد الموديل الأساسي، وإلا الخلاصة القديمة، وإلا أقرب رد متفق عليه.
+function primaryAnswer(m) {
+  if (!m) return null;
+  if (m.primary && m.primary.ok && m.primary.answer) return m.primary;
+  if (m.synthesis && m.synthesis.ok && m.synthesis.answer) return { model: m.synthesis.model || "", answer: m.synthesis.answer, ms: m.synthesis.ms };
+  const cons = consensusInfo(m.results || []);
+  if (cons && cons.best) return { model: cons.best.model, answer: cons.best.answer, ms: cons.best.ms, fallback: true };
+  return null;
+}
+// سطر واحد صغير تحت الإجابة: النماذج اللي راجعت واتفقت ولا اختلفت.
+function crossCheckLine(m, primary) {
+  const others = ((m && m.results) || []).filter(r => r && r.ok && r.answer);
+  if (!others.length) return "";
+  if (!primary || !primary.answer) return others.length + " نموذج راجع السؤال";
+  let agree = 0, diff = 0;
+  others.forEach(r => { if (jaccardLocal(r.answer, primary.answer) >= 0.45) agree++; else diff++; });
+  const bits = [others.length + " نموذج راجعوا الإجابة"];
+  if (agree) bits.push(agree + " متفق");
+  if (diff) bits.push(diff + " مختلف");
+  return bits.join(" • ");
+}
+
+/* إجابة من مكتبة نبراس لما كل الموديلات تفشل — أحسن من رسالة ميتة */
+function fbNorm(x) {
+  return String(x || "").replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function localFallbackAnswer(question) {
+  var res = { items: [], refs: [] };
+  var words = fbNorm(question).split(" ").filter(function (w) { return w.length > 3; });
+  try {
+    var raw = window.QUESTIONS || (typeof QUESTIONS !== "undefined" ? QUESTIONS : []);
+    var qs = (Array.isArray(raw) ? raw : (raw && Array.isArray(raw.questions) ? raw.questions : [])).slice();
+    var scored = qs.map(function (item) {
+      var txt = fbNorm([item.q, item.topic, item.subject, item.type].join(" "));
+      var sc = 0;
+      words.forEach(function (w) { if (txt.indexOf(w) >= 0) sc++; });
+      return { item: item, s: sc };
+    }).filter(function (o) { return o.s >= 2; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 2);
+    scored.forEach(function (o) { res.items.push(o.item); });
+  } catch (e) {}
+  try {
+    if (window.NibrasSummaries && window.NibrasSummaries.references) {
+      res.refs = (window.NibrasSummaries.references(String(question || "")) || []).slice(0, 2);
+    }
+  } catch (e) {}
+  return res;
+}
+function localFallbackHTML(question) {
+  var fb = localFallbackAnswer(question);
+  if (!fb.items.length && !fb.refs.length) return "";
+  var html = '<div class="ai-answer-card"><div class="ai-answer">';
+  if (fb.items.length) {
+    html += '<p><b>لقيت ده في بنك الأسئلة عندك:</b></p>';
+    fb.items.forEach(function (it) {
+      var ans = it.answer;
+      if (ans == null && typeof it.correct === "number" && it.choices) ans = it.choices[it.correct];
+      html += '<p>' + esc(it.q || "") + (ans ? '<br><b>الإجابة:</b> ' + esc(ans) : "")
+        + (it.explanation ? '<br><span class="ai-msg-meta">' + esc(it.explanation) + '</span>' : "") + '</p>';
+    });
+  }
+  if (fb.refs.length) {
+    html += '<p><b>مراجع من مكتبتك:</b></p><ul>' + fb.refs.map(function (r) {
+      return '<li>' + esc(typeof r === "string" ? r : (r.line || r.title || r.text || "")) + '</li>';
+    }).join("") + '</ul>';
+  }
+  html += '</div><div class="ai-answer-foot">إجابة من مكتبتك — من غير موديل</div></div>';
+  return html;
+}
+
 function renderAssistantBlock(m) {
   const wrap = document.createElement("div");
   wrap.className = "ai-msg assistant";
-  const ok = (m.results || []).filter(r => r.ok);
-  const fail = (m.results || []).filter(r => !r.ok);
-  const cons = consensusInfo(m.results || []);
-  const meta = `<div class="ai-msg-meta">
-    <span>سألنا <b>${esc(m.asked ?? (m.results || []).length)}</b> نموذج من أصل <b>${esc(m.cap ?? m.asked ?? "?")}</b>${m.cap && m.asked != null && m.cap > m.asked ? " — الباقي محتاج مفاتيح لسه متركبتش" : ""}</span>
-    ${m.elapsedSec != null ? `<span>⏱ ${esc(m.elapsedSec)} ث</span>` : ""}
-    <span>المستوى: ${esc(levelOf(m.level).label)} • الوضع: ${esc(modeOf(m.mode).label)}</span>
-  </div>`;
-  let html = meta;
+  const results = m.results || [];
+  const ok = results.filter(r => r.ok && r.answer);
+  const primary = primaryAnswer(m);
+  // إجابة نهائية مجمّعة من كل النماذج (من السيرفر) بتحل مكان رد الموديل الواحد لما توصل
+  const synth = (m.synthesis && m.synthesis.ok && m.synthesis.answer) ? m.synthesis : null;
+  const answer = synth || primary;
+  const primaryPending = !!(m.primary && m.primary.pending) && !primary;
+  let html = "";
+
   if (m.official) html += officialCard(m.official);
-  // الخلاصة: من السيرفر لو موجودة، وإلا أقرب رد لاتفاق النماذج (موسوم بصراحة)
-  if (m.synthesis && m.synthesis.ok && m.synthesis.answer) {
-    html += `<div class="ai-best"><h3>⭐ الخلاصة (من السيرفر)</h3><div class="ai-answer">${esc(m.synthesis.answer)}</div>
-      <p class="ai-msg-meta">بموديل ${esc(modelDisplay(m.synthesis.model || ""))} — الخلاصة دي مبنية على ردود النماذج اللي تحت.</p></div>`;
-  } else if (m.synthesis && m.synthesis.ok === false) {
-    html += `<p class="ai-note">⚠️ الخلاصة فشلت (${esc(friendlyError(m.synthesis.error))}) — دي ردود النماذج زي ما هي من غير خلاصة.</p>`;
-  } else if (cons && cons.agree && cons.best) {
-    html += `<div class="ai-best"><h3>⭐ الإجابة الأقرب لاتفاق النماذج</h3><div class="ai-answer">${esc(cons.best.answer)}</div>
-      <p class="ai-msg-meta">دي مش خلاصة مولّدة — ده رد ${esc(modelDisplay(cons.best.model))}، وباقي النماذج متفقة معاه أكتر من غيره (تشابه نصي ${Math.round(cons.maxPair * 100)}%).</p></div>`;
+
+  // الإجابة نفسها — الأول والوحيد اللي بياخد مساحة
+  // أي أسئلة في الرد بتتعرض ككروت — والـJSON بيتشال من النص
+  const parsed = answer ? extractGenQuestions(answer.answer) : { valid: [], dropped: 0, sawJson: false };
+  const genList = (m.genQuestions && m.genQuestions.length) ? m.genQuestions : parsed.valid;
+  const genBroken = !!(parsed.sawJson && !parsed.valid.length && !(m.genQuestions && m.genQuestions.length));
+  if (answer) {
+    const secs = answer.ms ? (answer.ms / 1000).toFixed(1) + " ث" : (m.elapsedSec != null ? m.elapsedSec + " ث" : "");
+    const foot = synth
+      ? ("إجابة نهائية مجمّعة من " + (ok.length || 1) + " نماذج" + (secs ? " • " + secs : ""))
+      : (modelShort(answer.model || "") + (secs ? " • " + secs : ""));
+    const prose = genList.length ? stripQuestionJson(answer.answer) : (genBroken ? "" : answer.answer);
+    html += `<div class="ai-answer-card">${prose ? `<div class="ai-answer">${mdToHtml(prose)}</div>` : ""}${genCardsHtml(genList)}
+      ${genBroken ? `<p class="ai-warn">الرد فيه أسئلة مش مظبوطة (اختيارات مكررة أو الإجابة الصح مش من ضمنها) — بعتّ السؤال تاني للموديل. لو لسه، اضغط «إعادة السؤال».</p>` : ""}
+      <div class="ai-answer-foot">${esc(foot)}</div></div>`;
+    if (m.official && !agreesLocal(answer.answer, m.official)) {
+      html += `<p class="ai-warn">الإجابة دي مختلفة عن نموذج الإجابة الرسمي — اعتمد الرسمي اللي فوق.</p>`;
+    }
+  } else if (primaryPending) {
+    html += `<div class="ai-answer-card ai-answer-wait"><div class="ai-typing"><i></i><i></i><i></i></div><p>بفكر في سؤالك...</p></div>`;
+  } else if (!m.genQuestions || !m.genQuestions.length) {
+    let why = (m.primary && m.primary.error) ? friendlyError(m.primary.error) : "مفيش نموذج جاوب";
+    if (!/جرّب|استنى|اتأكد/.test(why)) why += " — جرّب تاني بعد شوية.";
+    html += `<p class="ai-warn">${esc(why)}</p>`;
+    html += localFallbackHTML(m.question || m.displayQuestion || "");
   }
-  if (cons) {
-    html += `<div class="ai-consensus"><h4>⚖️ إيه اللي النماذج متفقة عليه وإيه المختلف فيه؟</h4>
-      <p><span class="supported">✅ مدعوم من أكتر من نموذج:</span></p>
-      <ul>${cons.supported.map(id => `<li>${esc(modelDisplay(id))}</li>`).join("")}</ul>
-      ${cons.disputed.length ? `<p><span class="disputed">⚠️ مختلف عن الأغلبية:</span></p><ul>${cons.disputed.map(id => `<li>${esc(modelDisplay(id))}</li>`).join("")}</ul>` : "<p>مفيش اختلاف واضح بين النماذج في الرد ده.</p>"}
-      <p class="fine">الاتفاق لوحده مش دليل صحة — لو السؤال من بنك الأسئلة، الإجابة الرسمية اللي فوق هي المرجع. ولو النماذج اختلفت، متعتمدش على رد واحد.</p></div>`;
-  } else if (ok.length === 1) {
-    html += `<p class="ai-note"><b>نموذج واحد بس اللي جاوب</b> — الإجابة دي مش متأكدة، لأن مفيش نموذج تاني يأكدها.</p>`;
-  }
-  if (m.official) {
-    const disagreeing = ok.filter(r => !agreesLocal(r.answer, m.official));
-    if (disagreeing.length) html += `<p class="ai-warn"><b>⚠️ ${disagreeing.length} من النماذج قال إجابة مختلفة عن نموذج الإجابة الرسمي</b> — اعتمد الإجابة الرسمية اللي فوق، ومتعتمدش على ردودهم دي.</p>`;
-  }
-  if (m.genQuestions && m.genQuestions.length) {
-    html += `<div class="ai-models">${m.genQuestions.map((g, i) => `<div class="ai-gen-q">
-      <p>س${i + 1}: ${esc(g.q)}</p>
-      ${g.choices.map((c, ci) => `<span class="choice ${ci === g.correct ? "right" : ""}">${["أ", "ب", "ج", "د"][ci]}) ${esc(c)}</span>`).join("")}
-      ${g.explanation ? `<p class="ai-msg-meta"><b>الشرح:</b> ${esc(g.explanation)}</p>` : ""}
-    </div>`).join("")}</div>
-    ${m.genDropped ? `<p class="ai-note">اترفض ${esc(m.genDropped)} سؤال من اللي رجّعهم الموديل عشان إجابتهم مش من ضمن الاختيارات أو الصيغة مش مظبوطة.</p>` : ""}`;
-  }
-  if (!ok.length && !m.genQuestions) {
-    html += `<p class="ai-warn">مفيش نموذج جاوب دلوقتي — جرّب تاني بعد شوية، أو جرّب مستوى تاني.</p>`;
-  }
+
   wrap.innerHTML = html;
+
+  // مراجعة النماذج: مقفولة، ومش بتاخد مساحة من الإجابة
   const modelsBox = document.createElement("div");
   modelsBox.className = "ai-models";
-  (m.results || []).forEach(r => modelsBox.appendChild(modelCard(r, m.official, (modelId) => retryModel(m, modelId, wrap))));
-  wrap.appendChild(modelsBox);
+  results.forEach(r => modelsBox.appendChild(modelCard(r, m.official, (modelId) => retryModel(m, modelId, wrap))));
+  if (results.length) {
+    const modelsWrap = document.createElement("details");
+    modelsWrap.className = "ai-models-wrap";
+    const modelsSum = document.createElement("summary");
+    modelsSum.textContent = crossCheckLine(m, primary) || "مراجعة النماذج";
+    modelsWrap.appendChild(modelsSum);
+    modelsWrap.appendChild(modelsBox);
+    wrap.appendChild(modelsWrap);
+  }
+
   const actions = document.createElement("div");
   actions.className = "ai-msg-actions";
   const retryBtn = document.createElement("button");
-  retryBtn.className = "ai-mini-btn"; retryBtn.textContent = "↻ إعادة السؤال";
+  retryBtn.className = "ai-mini-btn"; retryBtn.textContent = "إعادة السؤال";
   retryBtn.addEventListener("click", () => { if (!sending) sendCurrent(m.question, { mode: m.mode, level: m.level, built: true, displayText: m.displayQuestion }); });
-  const copyAll = document.createElement("button");
-  copyAll.className = "ai-mini-btn"; copyAll.textContent = "📋 نسخ كل الردود";
-  copyAll.addEventListener("click", () => copyText(ok.map(r => modelDisplay(r.model) + ":\n" + r.answer).join("\n\n")));
-  actions.appendChild(retryBtn); actions.appendChild(copyAll);
+  actions.appendChild(retryBtn);
+  if (ok.length) {
+    const shot = document.createElement("button");
+    shot.className = "ai-mini-btn"; shot.textContent = "صوّر الحل";
+    shot.title = "حوّل الإجابة لصورة تنزّلها أو تبعتها";
+    shot.addEventListener("click", () => {
+      const txt = answer && answer.answer ? answer.answer : ok.map(r => r.answer).join("\n\n");
+      answerToImage(txt, m.displayQuestion || m.question);
+    });
+    actions.appendChild(shot);
+    const copyAll = document.createElement("button");
+    copyAll.className = "ai-mini-btn"; copyAll.textContent = "نسخ";
+    copyAll.addEventListener("click", () => copyText(answer && answer.answer ? answer.answer : ok.map(r => modelDisplay(r.model) + ":\n" + r.answer).join("\n\n")));
+    actions.appendChild(copyAll);
+  }
   wrap.appendChild(actions);
   return wrap;
 }
@@ -524,31 +807,20 @@ async function retryModel(msgData, modelId, wrapEl) {
   }
 }
 
-/* ---------- توليد امتحان: تحقق من الأسئلة ---------- */
-function extractGenQuestions(answerText) {
-  const m = String(answerText || "").match(/\[[\s\S]*\]/);
-  if (!m) return { valid: [], dropped: 0 };
-  let arr;
-  try { arr = JSON.parse(m[0]); } catch { return { valid: [], dropped: 0 }; }
-  if (!Array.isArray(arr)) return { valid: [], dropped: 0 };
-  const valid = [], dropped = { n: 0 };
-  arr.forEach(x => {
-    // يقبل شكل السيرفر (question/answer) وشكل العميل القديم (q/correct).
-    // answer ممكن تبقى رقم 0-3 أو نص الإجابة نفسه — لازم تبقى من ضمن الاختيارات.
-    const qText = x && (typeof x.question === "string" ? x.question : x.q);
-    const choices = x && x.choices;
-    const ans = x ? (x.answer !== undefined ? x.answer : x.correct) : undefined;
-    let correct = -1;
-    if (typeof ans === "number" && Number.isInteger(ans) && ans >= 0 && ans < 4) correct = ans;
-    else if (typeof ans === "string" && Array.isArray(choices) && choices.includes(ans)) correct = choices.indexOf(ans);
-    const okQ = x && typeof qText === "string" && qText.trim()
-      && Array.isArray(choices) && choices.length === 4
-      && choices.every(c => typeof c === "string" && c.trim())
-      && correct >= 0;
-    if (okQ) valid.push({ q: qText.trim(), choices: choices.map(c => c.trim()), correct, explanation: typeof x.explanation === "string" ? x.explanation : "" });
-    else dropped.n++;
-  });
-  return { valid, dropped: dropped.n };
+/* تحليل الأسئلة بقى في qparse.js (من غير DOM، وليه اختبار لوحده) */
+const QP = (typeof window !== "undefined" && window.NibrasQParse) ? window.NibrasQParse : {};
+const extractGenQuestions = QP.extractGenQuestions || (() => ({ valid: [], dropped: 0, sawJson: false }));
+const stripQuestionJson = QP.stripQuestionJson || ((t) => String(t || ""));
+
+/* كروت الأسئلة: نفس شكل باقي الموقع */
+function genCardsHtml(list) {
+  if (!list || !list.length) return "";
+  return `<div class="ai-gen-list">${list.map((g, i) => `<div class="ai-gen-q">
+      <p class="ai-gen-stem"><b>س${i + 1}.</b> ${esc(g.q)}</p>
+      ${g.choices.map((c, ci) => `<span class="choice ${ci === g.correct ? "right" : ""}">${["أ", "ب", "ج", "د"][ci] || (ci + 1)}) ${esc(c)}${ci === g.correct ? ' <b class="tick">✓</b>' : ""}</span>`).join("")}
+      <p class="ai-gen-ans"><b>الإجابة الصح:</b> ${["أ", "ب", "ج", "د"][g.correct] || (g.correct + 1)}</p>
+      ${g.explanation ? `<p class="ai-gen-exp"><b>الشرح:</b> ${esc(g.explanation)}</p>` : ""}
+    </div>`).join("")}</div>`;
 }
 
 /* ---------- مراجعة الغلطات: من محاولات حقيقية بس ---------- */
@@ -589,6 +861,42 @@ function buildRevision() {
 }
 
 /* ---------- الإرسال ---------- */
+// ذاكرة المحادثة: آخر ٦ رسائل (سؤال/إجابة) بتتبعت مع السؤال الجديد، عشان
+// «طب ليه؟» و«وضّح أكتر» يبقوا مفهومين. من غيرها المساعد بيرد على كل سؤال لوحده.
+function buildHistory(chat, limit = 6) {
+  const out = [];
+  const msgs = (chat && chat.messages) || [];
+  for (let i = msgs.length - 1; i >= 0 && out.length < limit; i--) {
+    const m = msgs[i];
+    if (!m) continue;
+    if (m.role === "user" && m.text) {
+      out.unshift({ role: "user", text: String(m.text).slice(0, 1200) });
+    } else if (m.role === "assistant") {
+      const p = (m.synthesis && m.synthesis.ok && m.synthesis.answer) ? m.synthesis : primaryAnswer(m);
+      if (p && p.answer) out.unshift({ role: "assistant", text: String(p.answer).slice(0, 1500) });
+    }
+  }
+  return out;
+}
+// الرد الأساسي: نموذج واحد قوي، مع ذاكرة المحادثة، من غير انتظار باقي النماذج.
+async function askPrimary(modelId, question, history, mode, signal, image) {
+  const t0 = Date.now();
+  // الصورة ليها برومبت خاص (حل مباشر من غير نقل نص) — لازم تروح للباك إند كـ image مش solver.
+  const sendMode = image ? "image" : ((modeOf(mode).serverKey) || mode);
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelId, question, mode: sendMode, history, ...(image ? { image } : {}) }),
+      signal
+    });
+    const j = await r.json().catch(() => ({}));
+    return { model: modelId, ok: !!j.ok, answer: j.answer, error: j.error, ms: Date.now() - t0 };
+  } catch (e) {
+    if (e && e.name === "AbortError") return { model: modelId, ok: false, error: "اتوقف الطلب.", ms: Date.now() - t0 };
+    return { model: modelId, ok: false, error: "الوقت خلص أو الاتصال انقطع.", ms: Date.now() - t0 };
+  }
+}
 function setSending(on) {
   sending = on;
   const send = $("#aiSendBtn"), stop = $("#aiStopBtn");
@@ -650,7 +958,8 @@ async function sendCurrent(presetQuestion, presetOpts) {
   // وضع توليد امتحان: بيتبني من الموضوع + العدد + الصعوبة
   let genMeta = null;
   if (!builtMode && modeKey === "examgen") {
-    const topic = question || "الباب الثاني: التحليل الكيميائي";
+    const topic = String(question || "").trim();
+    if (!topic) { toast("اكتب الموضوع اللي عايز امتحان فيه الأول."); return; }
     const count = ($("#aiGenCount") ? $("#aiGenCount").value : "5");
     const diff = ($("#aiGenDiff") ? $("#aiGenDiff").value : "متوسط");
     genMeta = { topic, count, diff };
@@ -659,42 +968,64 @@ async function sendCurrent(presetQuestion, presetOpts) {
   if (!question) { toast(modeKey === "image" ? "ارفع صورة سؤال الأول أو اكتب سؤالك." : "اكتب سؤالك الأول."); return; }
   if (!REG) { toast("لسه بنجهز النماذج... جرّب تاني بعد ثواني."); return; }
 
-  // وضع الصورة: لازم نص مقروء من الصورة (اتقرا واتصحح في صندوق الإرفاق)
+  // صورة مرفقة → حل على طول: يرفع صورة ويكتب «حل» (أو أي كلام) وخلاص.
   let models = effectiveModels();
+  // الصورة بتروح للموديل نفسه (Gemini بيقراها ويحلها في نفس الطلب) — مفيش
+  // «استخرج النص» ولا «ابعت تاني»: المستخدم يرفع ويكتب «حل» وخلاص.
+  const imgObj = (!builtMode && modeKey !== "examgen" && state.image && state.image.data)
+    ? { mime: state.image.mime, data: state.image.data } : null;
+  const imgText = imgObj ? (state.image.extractedText || "") : "";
+  let effMode = modeKey;
+  let imgMode = false;
   if (builtMode && modeKey === "image") {
     // إعادة سؤال من صورة: الصور بصرية — Gemini بس.
     models = models.filter(modelIsVision);
     if (!models.length) models = ["gemini:gemini-3.5-flash-lite"];
-  }
-  if (!builtMode && modeKey === "image") {
-    if (!state.image || !state.image.extractedText) {
-      toast("ارفع صورة سؤال الأول — هنقرا النص منها وتراجعه قبل ما نسأل.");
+  } else if (modeKey === "image" || imgObj) {
+    if (!imgObj) {
+      toast("ارفع صورة سؤال الأول وأنا هقراها وأحلها.");
       $("#aiImgInput").click();
       return;
     }
-    // الصور بصرية: Gemini بس — Groq نماذج نصية ومبتقراش صور.
-    models = models.filter(modelIsVision);
-    if (!models.length) models = ["gemini:gemini-3.5-flash-lite"];
-    question = "حل السؤال ده خطوة بخطوة بالعربي المصري، واشرح كل خطوة ليه (النص اتقرا من صورة السؤال): " + state.image.extractedText + (question !== state.image.extractedText ? "\nملاحظة من الطالب: " + question : "");
+    imgMode = true;
+    effMode = "image";
+    question = (question && question !== imgText) ? question
+      : "حل السؤال اللي في الصورة ده: اقراه وحلّه، واشرح الخطوات، وفي الآخر اكتب الإجابة النهائية.";
   }
   const displayQuestion = builtMode
     ? ((presetOpts && presetOpts.displayText) || question)
-    : modeKey === "revision" ? "🔁 مراجعة غلطاتي في الامتحانات"
-    : modeKey === "examgen" ? ("📝 ولّد امتحان عن: " + (genMeta ? genMeta.topic : question))
+    : modeKey === "revision" ? "مراجعة غلطاتي في الامتحانات"
+    : modeKey === "examgen" ? ("ولّد امتحان عن: " + (genMeta ? genMeta.topic : question))
+    : (imgMode || modeKey === "image") ? ("سؤال من صورة: " + String(question || "").slice(0, 90))
     : (presetQuestion != null ? presetQuestion : (composer ? composer.value.trim() : question));
-  const prefixed = builtMode ? question
-    : (mode.prefix && modeKey !== "examgen" && modeKey !== "revision" && modeKey !== "image" ? mode.prefix + question : question);
+  let prefixed = builtMode ? question
+    : (mode.prefix && effMode !== "examgen" && effMode !== "revision" && effMode !== "image" ? mode.prefix + question : question);
+  // مراجع من مكتبة الموقع: لو السؤال ليه ملف/ملخص، الموديل بياخد مقتطف منه ويشاور عليه
+  let libRefs = [];
+  try {
+    if (window.NibrasSummaries && typeof window.NibrasSummaries.references === "function") {
+      libRefs = window.NibrasSummaries.references(displayQuestion).slice(0, 2);
+      if (libRefs.length) {
+        const block = libRefs.map(r => {
+          const when = window.NibrasSummaries.monthLabel(r.addedAt);
+          return "- «" + r.title + "» — " + r.subject + " / " + r.branch + (when ? " — " + when : "") +
+            (r.file ? "" : " (الملف لسه ما اترفعش)") + (r.text ? "\n  مقتطف: " + r.text.slice(0, 1200) : "");
+        }).join("\n");
+        prefixed += "\n\nمراجع من المكتبة (قسم الملخصات والملفات في الموقع):\n" + block;
+      }
+    }
+  } catch (e) {}
 
   let chat = currentChat();
   if (!chat) chat = newChat(false);
   if (!chat.messages.length || chat.title === "محادثة جديدة") chat.title = chatTitleFrom(displayQuestion);
-  const userMsg = { role: "user", text: modeKey === "image" ? ("🖼 سؤال من صورة: " + (state.image && state.image.extractedText ? state.image.extractedText : displayQuestion)) : displayQuestion, ts: Date.now() };
+  const userMsg = { role: "user", text: (imgMode || modeKey === "image") ? ("سؤال من صورة: " + (imgText || displayQuestion)) : displayQuestion, ts: Date.now() };
   chat.messages.push(userMsg);
   const asstMsg = {
-    role: "assistant", question: prefixed, displayQuestion, mode: modeKey, level: levelKey,
+    role: "assistant", question: prefixed, displayQuestion, mode: effMode, level: levelKey,
     asked: models.length, cap: (REG.levels && REG.levels[levelKey]) ? REG.levels[levelKey].cap : models.length,
-    results: models.map(id => ({ model: id, ok: false, pending: true })), synthesis: null, official: null,
-    elapsedSec: null, ts: Date.now(), genQuestions: null, genDropped: 0, genMeta
+    results: [], primary: { model: PRIMARY_ID, ok: false, pending: true }, synthesis: null, official: null,
+    elapsedSec: null, ts: Date.now(), genQuestions: null, genDropped: 0, genMeta, library: libRefs
   };
   chat.messages.push(asstMsg);
   touchChat(chat);
@@ -721,6 +1052,12 @@ async function sendCurrent(presetQuestion, presetOpts) {
     box.scrollTop = box.scrollHeight;
   };
 
+  // ذاكرة المحادثة بتتبني قبل ما السؤال الجديد يتضاف
+  const history = buildHistory({ messages: chat.messages.slice(0, -2) });
+  // الصف الأساسي: نموذج قوي واحد يرد الأول، وباقي النماذج بتراجع وراه
+  // كل نماذج المستوى بتراجع مع بعض — عشان الإجابة الموحدة تطلع من الكل مش من واحد.
+  const crossModels = models.slice();
+
   // الإجابة الرسمية بالتوازي (على السؤال الأصلي من غير بادئة الوضع)
   const officialP = getOfficialLocal(displayQuestion).then(o => {
     asstMsg.official = o || null;
@@ -728,48 +1065,98 @@ async function sendCurrent(presetQuestion, presetOpts) {
   }).catch(() => {});
 
   try {
-    // وضع الصورة اتقرا على مستوى العميل أصلاً (vision-read → نص)، فالحل
-    // بيتبعت كسؤال نصي عادي بوضع solver — مش بوضع image (اللي بيطلب صورة).
-    const multi = await askMulti({ question: prefixed, models, level: levelKey, mode: modeKey === "image" ? "solver" : modeKey, synthesis: true }, signal);
-    if (multi.multi) {
-      const d = multi.data;
-      asstMsg.asked = d.asked ?? models.length;
-      asstMsg.cap = d.cap ?? asstMsg.cap;
-      asstMsg.elapsedSec = d.elapsedSec ?? Math.round((Date.now() - started) / 1000);
-      asstMsg.results = (d.results || []).map(r => ({ model: r.model, ok: !!r.ok, answer: r.answer, error: r.error, ms: r.ms }));
-      asstMsg.synthesis = d.synthesis || null;
-      asstMsg.results.forEach(r => { recordLatency(r.model, r.ms || 0, r.ok); if (!r.ok) lastErrors[r.model] = r.error || ""; });
-    } else {
-      // توزيع على مستوى العميل — البطاقات بتتحدث وهي بتوصل
-      const fan = await askSingleFanout(models, prefixed, signal);
-      fan.jobs.forEach(j => j.then(() => {
-        asstMsg.results = fan.results.map((r, i) => r || { model: models[i], ok: false, pending: true });
+    // 1) الرد الأساسي — بيظهر لوحده أول ما يوصل، من غير انتظار حد،
+    // ولو الموديل الأساسي وقع بنجرّب اللي بعده على طول.
+    const primaryP = (async () => {
+      let last = null;
+      const chain = imgMode ? ["gemini:gemini-3.5-flash-lite", "gemini:gemini-3.5-flash"] : primaryChain();
+      for (const id of chain) {
+        const p = await askPrimary(id, prefixed, history, effMode, signal, imgMode ? imgObj : null);
+        recordLatency(p.model, p.ms, p.ok);
+        if (p.ok) { asstMsg.primary = p; refreshLive(); return p; }
+        last = p;
+        asstMsg.primary = { model: id, ok: false, pending: true };
         refreshLive();
-      }));
-      await Promise.allSettled(fan.jobs);
-      asstMsg.elapsedSec = Math.round((Date.now() - started) / 1000);
-      asstMsg.results = fan.results.map((r, i) => r || { model: models[i], ok: false, error: "الوقت خلص أو الاتصال انقطع." });
+      }
+      asstMsg.primary = last || { model: PRIMARY_ID, ok: false, error: "مفيش نموذج رد." };
+      refreshLive();
+      return asstMsg.primary;
+    })();
+
+    // 2) المراجعة: باقي نماذج المستوى، من غير خلاصة مولّدة
+    let crossP = Promise.resolve();
+    if (crossModels.length && !imgMode) {
+      asstMsg.results = crossModels.map(id => ({ model: id, ok: false, pending: true }));
+      crossP = askMulti({ question: prefixed, models: crossModels, level: levelKey, mode: (modeOf(effMode).serverKey) || effMode, synthesis: true, history }, signal)
+        .then(async multi => {
+          if (multi.multi) {
+            const d = multi.data;
+            asstMsg.asked = d.asked ?? crossModels.length;
+            asstMsg.cap = d.cap ?? asstMsg.cap;
+            asstMsg.elapsedSec = d.elapsedSec ?? null;
+            asstMsg.results = (d.results || []).map(r => ({ model: r.model, ok: !!r.ok, answer: r.answer, error: r.error, ms: r.ms }));
+            asstMsg.results.forEach(r => { recordLatency(r.model, r.ms || 0, r.ok); if (!r.ok) lastErrors[r.model] = r.error || ""; });
+            // الإجابة الموحدة من السيرفر هي اللي تتحط في الكارت، والنماذج تفضل مقفولة تحت
+            if (d.synthesis && d.synthesis.ok && d.synthesis.answer) asstMsg.synthesis = d.synthesis;
+            refreshLive();
+          } else {
+            const fan = await askSingleFanout(crossModels, prefixed, signal);
+            fan.jobs.forEach(j => j.then(() => {
+              asstMsg.results = fan.results.map((r, i) => r || { model: crossModels[i], ok: false, pending: true });
+              refreshLive();
+            }));
+            await Promise.allSettled(fan.jobs);
+            asstMsg.results = fan.results.map((r, i) => r || { model: crossModels[i], ok: false, error: "الوقت خلص أو الاتصال انقطع." });
+            refreshLive();
+          }
+        })
+        .catch(e => {
+          if (e && e.name === "AbortError") return;
+          asstMsg.results = (asstMsg.results || []).map(r => (r && r.pending) ? { model: r.model, ok: false, error: String((e && e.message) || "حصلت مشكلة.") } : r);
+        });
     }
+
+    const primary = await primaryP;
+    await crossP.catch(() => {});
+    // لو الأساسي فشل، نعرض أحسن رد من المراجعة بدل ما نسيب الطالب من غير إجابة
+    if (!primary.ok) {
+      const best = (asstMsg.results || []).filter(r => r.ok && r.answer)[0];
+      if (best) asstMsg.primary = best;
+    }
+    asstMsg.elapsedSec = Math.round((Date.now() - started) / 1000);
   } catch (e) {
-    if (e && e.name === "AbortError") {
-      asstMsg.results = asstMsg.results.map(r => (r && r.pending) ? { model: r.model, ok: false, error: "اتوقف الطلب." } : r);
-      asstMsg.elapsedSec = Math.round((Date.now() - started) / 1000);
-    } else {
-      asstMsg.results = asstMsg.results.map(r => (r && r.pending) ? { model: r.model, ok: false, error: String((e && e.message) || "حصلت مشكلة.") } : r);
-    }
+    asstMsg.primary = { model: PRIMARY_ID, ok: false, error: (e && e.name === "AbortError") ? "اتوقف الطلب." : String((e && e.message) || "حصلت مشكلة.") };
   }
   await officialP.catch(() => {});
-  // توليد امتحان: تحقق من كل سؤال — الإجابة لازم تبقى من ضمن الاختيارات
-  if (modeKey === "examgen") {
-    const all = [];
-    let dropped = 0;
-    (asstMsg.results || []).filter(r => r.ok && r.answer).forEach(r => {
-      const ex = extractGenQuestions(r.answer);
-      ex.valid.forEach(q => { if (!all.some(a => a.q === q.q)) all.push(q); });
-      dropped += ex.dropped;
-    });
-    asstMsg.genQuestions = all.slice(0, Number((genMeta && genMeta.count) || (asstMsg.genMeta && asstMsg.genMeta.count) || 5));
-    asstMsg.genDropped = dropped;
+  // أي رد فيه أسئلة (امتحان مولّد أو غيره): تحقق، ولو كله بايظ نطلب من الموديل يعيد مرة واحدة
+  {
+    const want = Number((genMeta && genMeta.count) || (asstMsg.genMeta && asstMsg.genMeta.count) || 5);
+    const okAns = (asstMsg.results || []).filter(r => r.ok && r.answer);
+    const collect = (list) => {
+      const all = []; let dropped = 0; let saw = false;
+      list.forEach(r => {
+        const ex = extractGenQuestions(r.answer);
+        saw = saw || ex.sawJson;
+        ex.valid.forEach(q => { if (!all.some(a => a.q === q.q)) all.push(q); });
+        dropped += ex.dropped;
+      });
+      return { all, dropped, saw };
+    };
+    let got = collect(okAns);
+    if (got.saw && !got.all.length && okAns.length) {
+      const fix = "\n\n(الرد اللي فات كان فيه اختيارات مكررة أو الإجابة الصح مش من ضمن الاختيارات. رجّع JSON نضيف بس — مصفوفة من الأسئلة، كل سؤال 4 اختيارات مختلفة فعلًا، والإجابة الصح رقم من 0 لـ3، ومعاها الشرح.)";
+      try {
+        const again = await askPrimary(okAns[0].model, prefixed + fix, [], effMode, signal);
+        if (again && again.ok && again.answer) {
+          asstMsg.results.push(again);
+          const g2 = collect([again]);
+          if (g2.all.length) got = { all: g2.all, dropped: got.dropped + g2.dropped, saw: true };
+        }
+      } catch (e) {}
+    }
+    asstMsg.genQuestions = got.all.slice(0, want);
+    asstMsg.genDropped = got.dropped;
+    asstMsg.genBroken = got.saw && !got.all.length;
   }
   touchChat(chat);
   setSending(false);
@@ -919,20 +1306,10 @@ async function handleImageFile(file) {
   catch { toast("مقدرناش نقرا الصورة."); return; }
   state.image = { mime: file.type, data: dataUrlParts(dataUrl).data, dataUrl, name: file.name, extractedText: null, source: null, error: null };
   renderAttachPreview();
-  const res = await readImageText(file, dataUrl);
-  if (!state.image) return; // المستخدم شال الصورة أثناء القراءة
-  if (res.text) {
-    state.image.extractedText = res.text;
-    state.image.source = res.source;
-    state.image.error = null;
-    const c = $("#aiComposer");
-    if (c && !c.value.trim()) { c.value = res.text; autosizeComposer(); }
-    toast(res.source === "vision" ? "النص اتقرا من الصورة — راجعه قبل الإرسال." : "دي قراءة احتياطية من جهازك — راجعها كويس، ممكن تكون مش دقيقة.");
-  } else {
-    state.image.error = res.note;
-    toast("مقدرناش نقرا الصورة — اكتب نص السؤال يدوياً.");
-  }
-  renderAttachPreview();
+  // من غير «استخرج النص»: الصورة بتروح للموديل وهو بيقراها ويحلها في نفس الطلب.
+  toast("الصورة اترفعت — ابعت على طول وأنا هحلها من الصورة نفسها.");
+  const ta = $("#aiComposer");
+  if (ta && !ta.value.trim()) { ta.value = "حل السؤال اللي في الصورة"; autosizeComposer(); }
 }
 async function handlePdfFile(file) {
   if (typeof window.pdfjsLib === "undefined") { toast("قارئ الـ PDF مش متاح دلوقتي — جرّب تاني."); return; }
@@ -1029,6 +1406,21 @@ function init() {
     savePrefs(); applyTheme();
   });
   $("#aiNewChatBtn").addEventListener("click", () => { newChat(true); $("#aiComposer").focus(); });
+const aiPlusBtn = $("#aiPlusBtn"), aiActions = $("#aiActions");
+if (aiPlusBtn && aiActions) {
+  aiPlusBtn.addEventListener("click", () => {
+    const open = aiActions.hidden;
+    aiActions.hidden = !open;
+    aiPlusBtn.classList.toggle("on", open);
+    aiPlusBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+}
+const aiOptionsBtn = $("#aiOptionsBtn");
+if (aiOptionsBtn) aiOptionsBtn.addEventListener("click", () => {
+  $("#aiModeRow").classList.toggle("open");
+  const gen = $("#aiExamGenRow"); if (gen) gen.classList.toggle("open");
+  const ctl = $(".ai-controls-row"); if (ctl) ctl.classList.toggle("open");
+});
   $("#aiSideToggle").addEventListener("click", () => $("#aiSidebar").classList.toggle("open"));
   $("#aiChatSearch").addEventListener("input", renderChatList);
   $("#aiExportBtn").addEventListener("click", () => {
@@ -1067,6 +1459,11 @@ function init() {
     if (masterCtl) masterCtl.abort();
   });
   $("#aiImgBtn").addEventListener("click", () => $("#aiImgInput").click());
+  const genBtn = $("#aiGenBtn");
+  if (genBtn) genBtn.addEventListener("click", () => {
+    const c = $("#aiComposer");
+    generateImageFrom(c ? c.value : "");
+  });
   $("#aiImgInput").addEventListener("change", e => {
     const f = e.target.files[0];
     if (f) handleImageFile(f);
