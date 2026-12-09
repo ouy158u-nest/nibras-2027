@@ -1,0 +1,6 @@
+/* KaTeX جوه نص عربي: الرياضة نفسها لازم تفضل LTR ومعزولة عن اتجاه السطر،
+   وإلا الأس واللوغاريتم بيتقلبوا (Na⁺ يظهر ⁺Na). */
+.katex, .katex * { direction: ltr; unicode-bidi: isolate; }
+.katex { white-space: nowrap; }
+.katex-display { direction: ltr; unicode-bidi: isolate; overflow-x: auto; overflow-y: hidden; margin: 8px 0; }
+.ai-msg .katex { font-size: 1.02em; }

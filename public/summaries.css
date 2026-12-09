@@ -1,0 +1,14 @@
+.sum-search input{width:100%;padding:12px 14px;border:1px solid rgba(11,107,79,.18);border-radius:14px;font:inherit;background:#fff}
+.sum-filters{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+.sum-filter{display:flex;flex-direction:column;gap:4px;font-size:14px;color:#4a5a52;min-width:120px;flex:1 1 120px}
+.sum-filter select{padding:10px 12px;border:1px solid rgba(11,107,79,.18);border-radius:12px;font:inherit;background:#fff}
+.sum-branch{font-weight:700;color:#0B6B4F;margin:16px 0 8px}
+.sum-year{font-size:14px;color:#6d7d75;margin:0 0 8px}
+.summary-card h3{margin:0 0 8px}
+.subj-search{margin-top:16px;border-top:1px solid rgba(11,107,79,.10);padding-top:14px}
+.subj-search-label{display:block;font-weight:700;font-size:15px;color:#0B6B4F;margin-bottom:8px}
+.subj-q{width:100%;padding:12px 14px;border:1px solid rgba(11,107,79,.18);border-radius:14px;font:inherit;background:#fff}
+.subj-results{margin-top:10px}
+.subj-hint{font-size:14.5px}
+.subj-hit{border:1px solid rgba(11,107,79,.10);border-radius:14px;padding:10px 12px;margin-top:8px;background:#fbfdfb}
+.subj-hit p{margin:4px 0}

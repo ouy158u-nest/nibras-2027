@@ -1,0 +1,38 @@
+/* خطوط عربية مستضافة عندنا (مش CDN). الأساسي: iPhoneArabic (Regular 400 / Bold 700).
+   احتياطي: ArabicUIText (400/600/700) ثم Rubik ثم system-ui.
+   ملاحظة ترخيص: الخطين دول بتوع أبل ومش مرخّصين للنشر على الويب — ملفاتهم مستثناة من git. */
+@font-face {
+  font-family: "iPhoneArabic";
+  src: url("/fonts/iPhoneArabic-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "iPhoneArabic";
+  src: url("/fonts/iPhoneArabic-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ArabicUIText";
+  src: url("/fonts/ArabicUIText-Medium.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ArabicUIText";
+  src: url("/fonts/ArabicUIText-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "ArabicUIText";
+  src: url("/fonts/ArabicUIText-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

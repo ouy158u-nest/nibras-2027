@@ -404,20 +404,185 @@ async function startExamPreset(id) {
   await ensureQuestionsForIds(p.ids);
   beginExam(p.ids.slice(), p.minutes || Math.max(10, p.ids.length), p.title, p.id, "preset");
 }
+// ---------- الامتحانات: نفس تقسيمة المذاكرة (شعبة ← مادة ← باب ← درس) ----------
+// حالة التنقل جوه قسم الامتحانات (محفوظة عشان الرجوع يرجّعك مكان ما كنت)
+let EXAM_NAV = store.get("exam_nav", { branch: "", subj: "", ci: -1, lang: "" });
+function examNavSave() { store.set("exam_nav", EXAM_NAV); }
+function examNavReset() {
+  const b = store.get("branch", "");
+  if (EXAM_NAV.branch !== b) EXAM_NAV = { branch: b, subj: "", ci: -1, lang: "" };
+  examNavSave();
+}
+function examManifest() {
+  return (window.NibrasTree && window.NibrasTree.state && window.NibrasTree.state.manifest) || null;
+}
+function examSubjects() {
+  const man = examManifest(); if (!man) return [];
+  const keys = (window.NibrasTree && window.NibrasTree.subjectKeysFor(store.get("branch", ""))) || null;
+  return (man.subjects || []).filter(s => (!keys || keys.includes(s.key)) && ((s.counts && s.counts.m) || 0) > 0);
+}
+function examSubject(key) {
+  const man = examManifest(); if (!man) return null;
+  return (man.subjects || []).find(s => s.key === key) || null;
+}
+function examPresetFor(subKey, chapterTitle) {
+  return (PRESET_EXAMS || []).find(p => p.subjectKey === subKey && p.chapter === chapterTitle) || null;
+}
+function examLangOf(sub) {
+  const langs = sub.langs || ["ar"];
+  if (!EXAM_NAV.lang || !langs.includes(EXAM_NAV.lang)) EXAM_NAV.lang = langs.includes("ar") ? "ar" : langs[0];
+  return EXAM_NAV.lang;
+}
+// تحميل ملفات الدروس (بكاش بسيط) — كل امتحان بيتبني من أسئلة حقيقية في البنك بس
+const EXAM_LESSON_CACHE = {};
+async function examLessonFile(subKey, file) {
+  const k = subKey + "/" + file;
+  if (EXAM_LESSON_CACHE[k]) return EXAM_LESSON_CACHE[k];
+  const d = await fetch("/bank/" + k).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (d) EXAM_LESSON_CACHE[k] = d;
+  return d;
+}
+function examShuffle(ids) {
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
+  return ids;
+}
+async function examIdsForLessons(subKey, lessons, count) {
+  const files = (lessons || []).filter(l => (l.m || 0) > 0 && l.f).map(l => l.f);
+  const docs = await Promise.all(files.map(f => examLessonFile(subKey, f)));
+  const ids = docs.flatMap(d => ((d && d.m) || []).map(x => x.id));
+  return examShuffle(ids).slice(0, count);
+}
+async function examIdsForChapter(subKey, chapter, count) {
+  return examIdsForLessons(subKey, chapter.lessons, count);
+}
+async function examIdsForSubject(subKey, count) {
+  const sub = examSubject(subKey); if (!sub) return [];
+  return examIdsForLessons(subKey, (sub.chapters || []).flatMap(c => c.lessons || []), count);
+}
+async function startExamLesson(subKey, subName, lesson) {
+  toast("بنجهّز امتحان الدرس...");
+  const ids = await examIdsForLessons(subKey, [lesson], 10);
+  if (!ids.length) { toast("الدرس ده مفيهوش أسئلة اختيار."); return; }
+  await ensureQuestionsForIds(ids);
+  beginExam(ids, Math.max(10, ids.length), subName + " — " + lesson.title, subKey + "-" + lesson.f, "lesson");
+}
+async function startExamChapterGen(subKey, subName, chapter, ci, comprehensive) {
+  const count = comprehensive ? 30 : 20;
+  toast("بنجهّز امتحان الفصل...");
+  const ids = await examIdsForChapter(subKey, chapter, count);
+  if (!ids.length) { toast("الباب ده مفيهوش أسئلة اختيار."); return; }
+  await ensureQuestionsForIds(ids);
+  beginExam(ids, Math.max(10, ids.length), subName + " — " + chapter.title + (comprehensive ? " (شامل)" : ""), subKey + "-c" + ci + (comprehensive ? "-full" : ""), "chapter");
+}
+async function startExamSubjectFull(subKey, subName) {
+  toast("بنجهّز الامتحان الشامل...");
+  const ids = await examIdsForSubject(subKey, 25);
+  if (!ids.length) { toast("المادة دي مفيهاش أسئلة اختيار."); return; }
+  await ensureQuestionsForIds(ids);
+  beginExam(ids, Math.max(10, ids.length), subName + " — امتحان شامل", subKey + "-all", "subject");
+}
+function examCrumbs() {
+  const sub = EXAM_NAV.subj ? examSubject(EXAM_NAV.subj) : null;
+  const parts = [`<button class="crumb" data-exam-nav="root">الامتحانات</button>`];
+  if (sub) parts.push(`<button class="crumb" data-exam-nav="subject">${esc(sub.name)}</button>`);
+  if (sub && EXAM_NAV.ci >= 0) { const c = sub.chapters[EXAM_NAV.ci]; if (c) parts.push(`<span class="crumb-static"${dirOf(c.title)}>${esc(c.title)}</span>`); }
+  return `<div class="crumbs">${parts.join(`<span class="crumb-sep">‹</span>`)}</div>`;
+}
+function examRenderSubjects(box) {
+  const subs = examSubjects();
+  const man = examManifest();
+  const keys = (window.NibrasTree && window.NibrasTree.subjectKeysFor(store.get("branch", ""))) || null;
+  const empty = (man.subjects || []).filter(s => (!keys || keys.includes(s.key)) && ((s.counts && s.counts.m) || 0) === 0);
+  box.innerHTML = (subs.length ? subs.map(s => {
+    const chaps = s.chapters.slice(0, 3).map(c => `<li${dirOf(c.title)}>${esc(c.title)} <span class="muted">(${c.counts.m + c.counts.e})</span></li>`).join("");
+    const more = s.chapters.length > 3 ? `<li class="muted">+ ${s.chapters.length - 3} باب كمان</li>` : "";
+    return `<div class="card tree-subj">
+      <h3>${esc(s.name)}</h3>
+      <p><span class="pill">${s.counts.m} اختيار</span>${s.counts.e ? ` <span class="pill amber">${s.counts.e} مقالي</span>` : ""} <span class="pill grey">${s.chapters.length} باب</span></p>
+      <ul class="subj-chaps">${chaps}${more}</ul>
+      <button class="btn small" data-exam-subj="${esc(s.key)}">افتح امتحانات المادة</button>
+    </div>`;
+  }).join("") : `<div class="card"><p class="muted">مفيش مواد جاهزة في الشعبة دي لسه.</p></div>`)
+  + (empty.length ? `<p class="muted">لسه مفيش أسئلة اختيار في: ${empty.map(s => esc(s.name)).join("، ")} — فمفيش امتحانات ليهم لسه.</p>` : "");
+}
+function examRenderSubject(box) {
+  const sub = examSubject(EXAM_NAV.subj);
+  if (!sub) { EXAM_NAV.subj = ""; EXAM_NAV.ci = -1; examNavSave(); examRenderSubjects(box); return; }
+  const lang = examLangOf(sub);
+  const chapters = sub.chapters.map((c, i) => ({ c, i })).filter(x => (x.c.lang || "ar") === lang);
+  const langs = sub.langs || ["ar"];
+  box.innerHTML = examCrumbs()
+    + (langs.length > 1 ? `<div class="branch-chips">${langs.map(l => `<button class="btn ${EXAM_NAV.lang === l ? "" : "ghost"}" data-exam-lang="${l}">${l === "ar" ? "عربي" : "English"}</button>`).join("")}</div>` : "")
+    + `<div class="card"><h3>${esc(sub.name)} — امتحان شامل</h3>
+      <p class="muted">٢٥ سؤال من كل أبواب المادة، موزّعة على الأبواب.</p>
+      <button class="btn" data-exam-subject="${esc(sub.key)}">ابدأ امتحان شامل على المادة</button></div>`
+    + (chapters.length ? chapters.map(({ c, i }) => `<div class="card tree-row" data-exam-chapter="${i}">
+        <div class="tr-main"><b${dirOf(c.title)}>${esc(c.title)}</b>
+        <div class="tr-sub">${c.counts.m} سؤال اختيار${c.counts.e ? ` · ${c.counts.e} مقالي` : ""} · ${c.lessons.length} درس</div></div>
+        <span class="tr-go">›</span></div>`).join("")
+      : `<div class="card"><p class="muted">لسه مفيش أبواب في ${esc(sub.name)} باللغة دي.</p></div>`);
+}
+function examRenderChapter(box) {
+  const sub = examSubject(EXAM_NAV.subj);
+  const c = sub && sub.chapters[EXAM_NAV.ci];
+  if (!sub || !c) { EXAM_NAV.ci = -1; examNavSave(); examRenderSubject(box); return; }
+  const preset = examPresetFor(sub.key, c.title);
+  const lessons = c.lessons || [];
+  let labeled = false;
+  const lessonRows = lessons.map(l => {
+    const n = (l.m || 0) + (l.e || 0);
+    const label = (l.src === "amin" && !labeled) ? (labeled = true, `<p class="group-label">مراجعات وامتحانات الأمين</p>`) : "";
+    const count = Math.min(10, l.m || 0);
+    return label + `<div class="lesson-row" style="cursor:default">
+      <span class="lr-title"${dirOf(l.title)}>${esc(l.title)}</span>
+      <span class="lr-count">${n ? `${l.m}${l.e ? ` + ${l.e} مقالي` : ""}` : "لسه مفيش أسئلة"}</span>
+      ${l.m > 0 ? `<button class="btn small" data-exam-lesson="${esc(l.f)}">امتحان — ${count} أسئلة</button>` : ""}
+    </div>`;
+  }).join("");
+  box.innerHTML = examCrumbs()
+    + `<div class="card"><h3${dirOf(c.title)}>${esc(c.title)}</h3>
+      <p class="muted">${c.counts.m} سؤال اختيار${c.counts.e ? ` · ${c.counts.e} سؤال مقالي` : ""} في ${lessons.length} درس.</p></div>`
+    + `<div class="sec-head">١. امتحان على الفصل</div>`
+    + (preset
+      ? `<div class="card"><p class="muted">امتحان جاهز على الفصل — ${preset.ids.length} سؤال في ${preset.minutes || Math.max(10, preset.ids.length)} دقيقة.</p><button class="btn" data-exam-preset="${esc(preset.id)}">ابدأ امتحان الفصل</button></div>`
+      : `<div class="card"><p class="muted">امتحان من أسئلة الفصل — ٢٠ سؤال موزّعة على دروسه.</p><button class="btn" data-exam-chapter-gen="0">ابدأ امتحان الفصل</button></div>`)
+    + `<div class="sec-head">٢. امتحان شامل على الفصل</div>`
+    + `<div class="card"><p class="muted">٣٠ سؤال من كل دروس الفصل — مراجعة شاملة على الباب كله.</p><button class="btn" data-exam-chapter-gen="1">ابدأ الامتحان الشامل</button></div>`
+    + `<div class="sec-head">٣. امتحانات على الدروس</div>`
+    + `<div class="ch-group"><div class="lesson-rows">${lessonRows || `<p class="muted">لسه مفيش دروس في الفصل ده.</p>`}</div></div>`;
+}
+function examNavClick(e) {
+  const t = e.target.closest("[data-exam-subj],[data-exam-nav],[data-exam-lang],[data-exam-chapter],[data-exam-preset],[data-exam-chapter-gen],[data-exam-lesson],[data-exam-subject]");
+  if (!t) return;
+  const sub = EXAM_NAV.subj ? examSubject(EXAM_NAV.subj) : null;
+  if (t.dataset.examSubj) { EXAM_NAV.subj = t.dataset.examSubj; EXAM_NAV.ci = -1; EXAM_NAV.lang = ""; examNavSave(); renderPresetExams(); return; }
+  if (t.dataset.examNav === "root") { EXAM_NAV.subj = ""; EXAM_NAV.ci = -1; examNavSave(); renderPresetExams(); return; }
+  if (t.dataset.examNav === "subject") { EXAM_NAV.ci = -1; examNavSave(); renderPresetExams(); return; }
+  if (t.dataset.examLang) { EXAM_NAV.lang = t.dataset.examLang; examNavSave(); renderPresetExams(); return; }
+  if (t.dataset.examChapter !== undefined) { EXAM_NAV.ci = Number(t.dataset.examChapter); examNavSave(); renderPresetExams(); return; }
+  if (t.dataset.examPreset) { startExamPreset(t.dataset.examPreset); return; }
+  if (t.dataset.examChapterGen !== undefined && sub) { const c = sub.chapters[EXAM_NAV.ci]; if (c) startExamChapterGen(sub.key, sub.name, c, EXAM_NAV.ci, t.dataset.examChapterGen === "1"); return; }
+  if (t.dataset.examLesson && sub) { const c = sub.chapters[EXAM_NAV.ci]; const l = c && (c.lessons || []).find(x => x.f === t.dataset.examLesson); if (l) startExamLesson(sub.key, sub.name, l); return; }
+  if (t.dataset.examSubject && sub) { startExamSubjectFull(sub.key, sub.name); return; }
+}
 function renderPresetExams() {
   const box = $("#presetExams"); if (!box) return;
-  if (!PRESET_EXAMS.length) { box.innerHTML = ""; return; }
+  examNavReset();
   const branch = store.get("branch", "");
-  const keys = window.NibrasTree ? window.NibrasTree.subjectKeysFor(branch) : null;
-  const list = keys && keys.length ? PRESET_EXAMS.filter(p => !p.subjectKey || keys.includes(p.subjectKey)) : PRESET_EXAMS;
-  if (!list.length) { box.innerHTML = `<p class="muted">اختار شعبة فوق عشان تشوف امتحانات موادها.</p>`; return; }
-  const byChapter = {};
-  list.forEach(p => { const k = (p.subject ? p.subject + " — " : "") + p.chapter; (byChapter[k] = byChapter[k] || []).push(p); });
-  box.innerHTML = Object.keys(byChapter).map(ch => `<div class="preset-group">
-    <p class="preset-chapter">${esc(ch)}</p>
-    <div class="preset-row">${byChapter[ch].map(p => `<button class="btn ghost preset-btn" data-preset="${esc(p.id)}">${esc(p.title)} — ${p.ids.length} سؤال</button>`).join("")}</div>
-  </div>`).join("");
-  box.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => startExamPreset(b.dataset.preset)));
+  if (!branch) { box.innerHTML = `<p class="muted">اختار شعبتك فوق الأول — الامتحانات متقسمة زي المذاكرة بالظبط: شعبة ← مادة ← باب ← درس.</p>`; return; }
+  const man = examManifest();
+  if (!man) {
+    box.innerHTML = `<div class="card"><p class="muted">بنحمّل شجرة الامتحانات...</p></div>`;
+    if (window.NibrasTree && window.NibrasTree.load) window.NibrasTree.load().then(() => { try { renderPresetExams(); } catch {} });
+    return;
+  }
+  if (EXAM_NAV.subj && EXAM_NAV.ci >= 0) examRenderChapter(box);
+  else if (EXAM_NAV.subj) examRenderSubject(box);
+  else examRenderSubjects(box);
+  if (!box.dataset.examBound) {
+    box.dataset.examBound = "1";
+    box.addEventListener("click", examNavClick);
+  }
 }
 function saveProgress() {
   if (!exam) return;

@@ -1,0 +1,9 @@
+/* مؤقّت المذاكرة ٢٥ دقيقة — حلقة SVG بتتفضى */
+.focus-wrap{position:relative;width:230px;height:230px;margin:16px auto 6px}
+.focus-ring{width:100%;height:100%;transform:rotate(-90deg);display:block}
+.focus-ring .track{fill:none;stroke:#E0DCCE;stroke-width:12}
+.focus-ring .bar{fill:none;stroke:var(--green,#0B6B4F);stroke-width:12;stroke-linecap:round;transition:stroke-dashoffset .4s linear}
+.focus-time{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;color:var(--green,#0B6B4F);font-variant-numeric:tabular-nums}
+.focus-state{position:absolute;bottom:58px;left:0;right:0;text-align:center;font-size:13px;color:#5C6B63}
+.focus-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0 16px}
+@media (prefers-color-scheme:dark){.focus-ring .track{stroke:#2E3A34}}
